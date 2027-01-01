@@ -1,0 +1,139 @@
+"""Unit tests for the unified FastAPI REST + MCP + Chat boundary."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from fitness_coach.api import create_api_app
+from fitness_coach.services.ledger import InMemoryLedgerStore, LedgerService
+
+
+def _make_client(token: str = "test-secret") -> TestClient:
+    ledger = LedgerService(store=InMemoryLedgerStore())
+
+    async def fake_chat(req):
+        return (
+            req.session_id or "sess_1",
+            "Prepared a photo estimate for your salmon plate.",
+            [
+                {
+                    "type": "photo_confirm",
+                    "name": "Grilled Salmon & Rice",
+                    "items": [],
+                    "calories": 610.0,
+                    "protein_g": 46.0,
+                    "carbs_g": 54.0,
+                    "fat_g": 22.0,
+                    "scale_options": [0.75, 1.0, 1.25],
+                }
+            ],
+        )
+
+    app = create_api_app(ledger=ledger, auth_token=token, chat_executor=fake_chat)
+    return TestClient(app)
+
+
+def test_health_is_public_and_api_enforces_bearer_auth() -> None:
+    client = _make_client("secret123")
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/today").status_code == 401
+    assert (
+        client.get("/api/today", headers={"Authorization": "Bearer secret123"}).status_code
+        == 200
+    )
+
+
+def test_end_to_end_mobile_rest_flow_and_chat_cards() -> None:
+    client = _make_client("tok")
+    headers = {"Authorization": "Bearer tok"}
+
+    # 1. Load Today (auto-seeds starter staples)
+    today = client.get("/api/today?date=2026-12-31", headers=headers)
+    assert today.status_code == 200
+    data = today.json()
+    assert len(data["staples"]) == 3
+    assert data["summary"]["consumed"]["calories"] == 0.0
+
+    # 2. 1-tap staple log
+    logged = client.post(
+        "/api/staples/whey_protein_shake/log",
+        json={"log_date": "2026-12-31"},
+        headers=headers,
+    )
+    assert logged.status_code == 200
+    assert logged.json()["summary"]["consumed"]["protein_g"] == 48.0
+
+    # 3. Chat returns typed Generative UI card
+    chat = client.post(
+        "/api/chat",
+        json={"message": "What about this plate?", "log_date": "2026-12-31"},
+        headers=headers,
+    )
+    assert chat.status_code == 200
+    assert chat.json()["cards"][0]["type"] == "photo_confirm"
+
+    # 4. Confirm photo card at 1.25x scale via deterministic Layer 1 endpoint
+    confirmed = client.post(
+        "/api/meals/confirm",
+        json={
+            "name": "Grilled Salmon & Rice",
+            "calories": 610.0,
+            "protein_g": 46.0,
+            "carbs_g": 54.0,
+            "fat_g": 22.0,
+            "scale": 1.25,
+            "log_date": "2026-12-31",
+        },
+        headers=headers,
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["meal"]["calories"] == 762.5
+    assert confirmed.json()["summary"]["consumed"]["calories"] == 1002.5
+
+    # 5. Undo last meal leaves only the whey shake
+    undone = client.post("/api/meals/undo-last?date=2026-12-31", headers=headers)
+    assert undone.status_code == 200
+    assert undone.json()["summary"]["consumed"]["calories"] == 240.0
+    assert undone.json()["summary"]["meal_count"] == 1
+
+    # 6. Log weight & phase update
+    w = client.post(
+        "/api/weight",
+        json={"weight_lb": 198.2, "log_date": "2026-12-31"},
+        headers=headers,
+    )
+    assert w.status_code == 200
+    assert w.json()["summary"]["weight_lb"] == 198.2
+
+    act = client.post(
+        "/api/activity",
+        json={"calories_burned": 3100.0, "phase": "cut", "log_date": "2026-12-31"},
+        headers=headers,
+    )
+    assert act.status_code == 200
+    assert act.json()["summary"]["effective_calorie_target"] == 2600.0
+
+
+def test_mcp_dual_content_and_structured_content_cards_are_deduped() -> None:
+    import json
+    from fitness_coach.api import _extract_event_reply_and_cards
+
+    card = {"type": "macro_snapshot", "summary": {"date": "2026-12-31"}}
+    payload = {"status": "success", "ui_card": card}
+    mcp_event = {
+        "content": {
+            "parts": [
+                {
+                    "function_response": {
+                        "name": "get_today_summary",
+                        "response": {
+                            "content": [{"type": "text", "text": json.dumps(payload)}],
+                            "structuredContent": payload,
+                        },
+                    }
+                }
+            ]
+        }
+    }
+    _, cards = _extract_event_reply_and_cards(mcp_event)
+    assert cards == [card]

@@ -1,0 +1,13 @@
+.git/
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+.adk/
+.DS_Store
+mobile/
+blog/
+tests/
+.agents/
+fitness_coach/.env
+fitness_coach/_coach_guide_bundle.md

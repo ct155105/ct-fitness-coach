@@ -1,0 +1,4 @@
+google-adk[otel-gcp]>=2.3.0,<3.0.0
+mcp>=1.9.0
+pydantic>=2.10.0
+python-dotenv>=1.0.0

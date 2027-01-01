@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# ADK local state & deploy bundle
+.adk/
+fitness_coach/_coach_guide_bundle.md
+
+# Mobile (Expo / React Native)
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/.env
+mobile/.env.local
+
+# Environment, secrets & personal local notes
+.env
+.env.*
+!.env.example
+client_secret*.json
+token.json
+blog/
+docs/LOCAL_ENV.md
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
