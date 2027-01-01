@@ -95,5 +95,6 @@ npx expo start
 - [coach_guide.md](coach_guide.md) — Human-owned domain constitution (targets, dietary exclusions, staples, coaching style)
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) — Agent operating rules, model tiering, and Docs-as-Code Gate
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Living current-state architecture & commands
+- [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — Living Requirements Ledger (`REQ-xxx`) feeding automated tests & Epic 5 Runtime Evals
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Architecture Decision Records (ADRs)
 - [docs/STATUS.md](docs/STATUS.md) — Epic tracker, backlog, and operational gotchas

@@ -29,29 +29,38 @@ import { useLedger } from '@/src/context/LedgerContext';
 import { useAppTheme } from '@/src/theme';
 import type { UICard } from '@/src/types';
 
+interface StagedPhoto {
+  id: string;
+  uri: string;
+  base64: string;
+  mimeType: string;
+}
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'coach';
   text: string;
-  imageUri?: string;
+  imageUris?: string[];
   cards?: UICard[];
 }
 
 export default function CoachScreen() {
   const theme = useAppTheme();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const { summary, applyLedgerUpdate, confirmMealOption, undoLastMeal } =
+  const { summary, applyLedgerUpdate, refresh, confirmMealOption, undoLastMeal } =
     useLedger();
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [input, setInput] = useState('');
+  const [stagedPhotos, setStagedPhotos] = useState<StagedPhoto[]>([]);
   const [sending, setSending] = useState(false);
+  const [stagingPhoto, setStagingPhoto] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       role: 'coach',
-      text: 'Ready when you are. Dictate with the mic, snap a meal photo to strategize or log, or say "undo" to fix the last entry.',
+      text: 'Ready when you are. Dictate with the mic, queue one or more meal photos (with optional restaurant/portion notes), or say "undo" to fix the last entry.',
     },
   ]);
 
@@ -63,35 +72,50 @@ export default function CoachScreen() {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
   };
 
-  const sendMessage = async (
-    text: string,
-    imageBase64?: string,
-    imageMimeType?: string,
-    imageUri?: string
-  ) => {
-    const trimmed = text.trim();
-    if (!trimmed && !imageBase64) return;
+  const sendMessage = async () => {
+    const trimmed = input.trim();
+    const photosToSend = [...stagedPhotos];
+    if (!trimmed && photosToSend.length === 0) return;
+
+    const defaultPhotoPrompt =
+      photosToSend.length > 1
+        ? 'Estimate these meal photos so I can confirm or strategize.'
+        : 'Estimate this meal photo so I can confirm or strategize.';
+
+    const finalPrompt = trimmed || defaultPhotoPrompt;
 
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
-      text: trimmed || (imageBase64 ? 'Estimate this meal photo' : ''),
-      imageUri,
+      text: finalPrompt,
+      imageUris: photosToSend.length > 0 ? photosToSend.map((p) => p.uri) : undefined,
     };
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
+    setStagedPhotos([]);
     setSending(true);
     scrollToBottom();
 
     try {
       const res = await api.sendChat({
-        message: trimmed || 'Please estimate this meal photo for confirmation.',
-        image_base64: imageBase64,
-        image_mime_type: imageMimeType,
+        message: finalPrompt,
+        images: photosToSend.map((p) => ({
+          base64: p.base64,
+          mime_type: p.mimeType,
+        })),
         session_id: sessionId,
       });
       setSessionId(res.session_id);
       applyLedgerUpdate(res.log, res.summary);
+
+      // Sync workouts list whenever Coach logs or modifies a workout session
+      const touchedWorkout =
+        res.cards.some((c) => c.type === 'workout_logged') ||
+        res.reply.toLowerCase().includes('workout');
+      if (touchedWorkout) {
+        void refresh();
+      }
+
       setMessages((prev) => [
         ...prev,
         {
@@ -103,6 +127,10 @@ export default function CoachScreen() {
       ]);
       scrollToBottom();
     } catch (err) {
+      // Restore staged photos so the user doesn't lose them on a network error
+      if (photosToSend.length > 0) {
+        setStagedPhotos(photosToSend);
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -117,29 +145,38 @@ export default function CoachScreen() {
     }
   };
 
-  const processAndSendPhoto = async (uri: string) => {
+  const stagePhotoUris = async (uris: string[]) => {
+    if (uris.length === 0) return;
+    setStagingPhoto(true);
     try {
-      // Downscale high-res phone photos to max 1024px JPEG (~120KB) for fast cellular upload
-      const resized = await manipulateAsync(
-        uri,
-        [{ resize: { width: 1024 } }],
-        { compress: 0.72, format: SaveFormat.JPEG, base64: true }
-      );
-      if (!resized.base64) {
-        Alert.alert('Photo Error', 'Could not read image data. Please try another photo.');
-        return;
+      const processed: StagedPhoto[] = [];
+      for (const uri of uris) {
+        const resized = await manipulateAsync(
+          uri,
+          [{ resize: { width: 1024 } }],
+          { compress: 0.72, format: SaveFormat.JPEG, base64: true }
+        );
+        if (resized.base64) {
+          processed.push({
+            id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            uri: resized.uri,
+            base64: resized.base64,
+            mimeType: 'image/jpeg',
+          });
+        }
       }
-      await sendMessage(
-        input || 'Estimate this meal photo so I can confirm or strategize.',
-        resized.base64,
-        'image/jpeg',
-        resized.uri
-      );
+      if (processed.length > 0) {
+        setStagedPhotos((prev) => [...prev, ...processed]);
+      } else {
+        Alert.alert('Photo Error', 'Could not read image data. Please try another photo.');
+      }
     } catch (err) {
       Alert.alert(
-        'Photo Upload Error',
-        err instanceof Error ? err.message : 'Could not process the selected photo.'
+        'Photo Processing Error',
+        err instanceof Error ? err.message : 'Could not prepare the selected photo(s).'
       );
+    } finally {
+      setStagingPhoto(false);
     }
   };
 
@@ -147,11 +184,12 @@ export default function CoachScreen() {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 5,
         quality: 0.85,
       });
-      const asset = !result.canceled ? result.assets[0] : undefined;
-      if (asset?.uri) {
-        await processAndSendPhoto(asset.uri);
+      if (!result.canceled && result.assets.length > 0) {
+        await stagePhotoUris(result.assets.map((a) => a.uri));
       }
     } catch (err) {
       Alert.alert(
@@ -174,7 +212,7 @@ export default function CoachScreen() {
       });
       const asset = !result.canceled ? result.assets[0] : undefined;
       if (asset?.uri) {
-        await processAndSendPhoto(asset.uri);
+        await stagePhotoUris([asset.uri]);
       }
     } catch (err) {
       Alert.alert(
@@ -185,11 +223,19 @@ export default function CoachScreen() {
   };
 
   const openPhotoPicker = () => {
-    Alert.alert('Meal Photo', 'Choose how to add a meal photo:', [
-      { text: 'Take Photo', onPress: () => void launchCamera() },
-      { text: 'Choose from Library', onPress: () => void launchLibrary() },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    Alert.alert(
+      'Queue Meal Photo(s)',
+      'Photos are queued so you can add multiple shots or explain the meal/restaurant before sending.',
+      [
+        { text: 'Take Photo', onPress: () => void launchCamera() },
+        { text: 'Choose from Library', onPress: () => void launchLibrary() },
+        { text: 'Cancel', style: 'cancel' },
+      ]
+    );
+  };
+
+  const removeStagedPhoto = (id: string) => {
+    setStagedPhotos((prev) => prev.filter((p) => p.id !== id));
   };
 
   const toggleVoiceRecording = async () => {
@@ -240,6 +286,8 @@ export default function CoachScreen() {
     }
   };
 
+  const canSend = !sending && !isRecording && !stagingPhoto && (Boolean(input.trim()) || stagedPhotos.length > 0);
+
   return (
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: theme.bg }]}
@@ -263,7 +311,7 @@ export default function CoachScreen() {
         </View>
       )}
 
-      {/* Messages + Inline Photos + Native Generative UI Cards */}
+      {/* Messages + Inline Multi-Photos + Native Generative UI Cards */}
       <ScrollView ref={scrollRef} contentContainerStyle={styles.thread}>
         {messages.map((msg) => (
           <View
@@ -285,12 +333,25 @@ export default function CoachScreen() {
                     },
               ]}
             >
-              {msg.imageUri && (
-                <Image
-                  source={{ uri: msg.imageUri }}
-                  style={styles.chatImage}
-                  resizeMode="cover"
-                />
+              {msg.imageUris && msg.imageUris.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chatImageRow}
+                >
+                  {msg.imageUris.map((uri, idx) => (
+                    <Image
+                      key={`${msg.id}_img_${idx}`}
+                      source={{ uri }}
+                      style={
+                        msg.imageUris && msg.imageUris.length > 1
+                          ? styles.chatImageMulti
+                          : styles.chatImage
+                      }
+                      resizeMode="cover"
+                    />
+                  ))}
+                </ScrollView>
               )}
               {!!msg.text && (
                 <Text
@@ -327,6 +388,63 @@ export default function CoachScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* Multi-Photo Staging Tray */}
+      {(stagedPhotos.length > 0 || stagingPhoto) && (
+        <View
+          style={[
+            styles.stagingTray,
+            { backgroundColor: theme.surface, borderTopColor: theme.border },
+          ]}
+        >
+          <View style={styles.stagingHeader}>
+            <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>
+              Queued Photos ({stagedPhotos.length})
+            </Text>
+            <Text style={{ color: theme.muted, fontSize: 11 }}>
+              Add restaurant/meal context or tap Send
+            </Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.stagedRow}
+          >
+            {stagedPhotos.map((photo) => (
+              <View key={photo.id} style={styles.stagedThumbWrap}>
+                <Image
+                  source={{ uri: photo.uri }}
+                  style={styles.stagedThumb}
+                  resizeMode="cover"
+                />
+                <Pressable
+                  onPress={() => removeStagedPhoto(photo.id)}
+                  style={styles.removeThumbBtn}
+                >
+                  <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: '800' }}>
+                    ✕
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+            <Pressable
+              onPress={openPhotoPicker}
+              style={[
+                styles.addMoreThumb,
+                { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+              ]}
+            >
+              {stagingPhoto ? (
+                <ActivityIndicator size="small" color={theme.accent} />
+              ) : (
+                <Text style={{ color: theme.text, fontSize: 20, fontWeight: '600' }}>
+                  +
+                </Text>
+              )}
+            </Pressable>
+          </ScrollView>
+        </View>
+      )}
 
       {/* Voice Status Banner */}
       {(isRecording || transcribing) && (
@@ -387,7 +505,11 @@ export default function CoachScreen() {
         <TextInput
           value={input}
           onChangeText={setInput}
-          placeholder="Log a meal, dictate, or ask Coach..."
+          placeholder={
+            stagedPhotos.length > 0
+              ? 'Optional: explain photos / restaurant...'
+              : 'Log a meal, dictate, or ask Coach...'
+          }
           placeholderTextColor={theme.muted}
           multiline
           style={[
@@ -400,13 +522,13 @@ export default function CoachScreen() {
         />
 
         <Pressable
-          disabled={sending || isRecording || !input.trim()}
-          onPress={() => void sendMessage(input)}
+          disabled={!canSend}
+          onPress={() => void sendMessage()}
           style={[
             styles.sendBtn,
             {
               backgroundColor: theme.accent,
-              opacity: sending || isRecording || !input.trim() ? 0.5 : 1,
+              opacity: canSend ? 1 : 0.5,
             },
           ]}
         >
@@ -434,13 +556,44 @@ const styles = StyleSheet.create({
   alignEnd: { alignSelf: 'flex-end' },
   alignStart: { alignSelf: 'flex-start', width: '92%' },
   bubble: { borderRadius: 16, paddingHorizontal: 13, paddingVertical: 10, gap: 8 },
-  chatImage: {
-    width: 220,
-    height: 165,
-    borderRadius: 12,
-  },
+  chatImageRow: { gap: 8 },
+  chatImage: { width: 220, height: 165, borderRadius: 12 },
+  chatImageMulti: { width: 150, height: 130, borderRadius: 12 },
   cardWrap: { width: '100%' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 6 },
+  stagingTray: {
+    borderTopWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  stagingHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  stagedRow: { gap: 8, alignItems: 'center' },
+  stagedThumbWrap: { position: 'relative' },
+  stagedThumb: { width: 64, height: 64, borderRadius: 10 },
+  removeThumbBtn: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#111827',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addMoreThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   voiceBanner: {
     paddingHorizontal: 14,
     paddingVertical: 7,

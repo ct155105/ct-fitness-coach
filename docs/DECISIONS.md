@@ -27,5 +27,9 @@
 - **Why:** Prioritizes reasoning quality over premature cost tuning; structured native cards beat sluggish, brittle WebView HTML and extend cleanly one card type per Epic 4 PR.
 
 ## ADR-007: Git-Checked-In Agent Context Stack + Docs-as-Code Gate (2026-12-31)
-- **Decision:** Persist current architecture (`docs/ARCHITECTURE.md`), ADRs (`docs/DECISIONS.md`), and handoff status (`docs/STATUS.md`) in git alongside `AGENTS.md` + `CLAUDE.md`, updated in the same commit/PR as code changes.
+- **Decision:** Persist current architecture (`docs/ARCHITECTURE.md`), requirements (`docs/REQUIREMENTS.md`), ADRs (`docs/DECISIONS.md`), and handoff status (`docs/STATUS.md`) in git alongside `AGENTS.md` + `CLAUDE.md`, updated in the same commit/PR as code changes.
 - **Why:** IDE/chat brain artifacts live outside git; checking concise living docs into the repo eliminates cross-session repo amnesia and equips any future agent or Software Factory runner to pick up cold in 30 seconds.
+
+## ADR-008: Living Requirements Ledger (`docs/REQUIREMENTS.md`) as Eval Source of Truth (2027-01-01)
+- **Decision:** Maintain a living `REQ-xxx` requirements ledger in `docs/REQUIREMENTS.md` linking every domain/UX requirement to acceptance criteria and its test/eval target.
+- **Why:** Prevents ad-hoc feature requests from getting lost during mobile QA and directly seeds Epic 5's automated Vertex AI Runtime Eval suite with traceable, real-world test cases.

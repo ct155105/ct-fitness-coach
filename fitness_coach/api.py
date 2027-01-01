@@ -93,12 +93,29 @@ class LogWorkoutRequest(BaseModel):
     log_date: str | None = None
 
 
+class ChatImageInput(BaseModel):
+    base64: str = Field(..., min_length=1)
+    mime_type: str = "image/jpeg"
+
+
 class ChatRequest(BaseModel):
     message: str = Field(default="")
     image_base64: str | None = None
     image_mime_type: str = "image/jpeg"
+    images: list[ChatImageInput] = Field(default_factory=list)
     session_id: str | None = None
     log_date: str | None = None
+
+    def normalized_images(self) -> list[ChatImageInput]:
+        items = list(self.images)
+        if self.image_base64:
+            items.append(
+                ChatImageInput(
+                    base64=self.image_base64,
+                    mime_type=self.image_mime_type,
+                )
+            )
+        return items
 
 
 class TranscribeRequest(BaseModel):
@@ -240,20 +257,27 @@ def create_api_app(
                 created = await remote_app.async_create_session(user_id="chris")
                 session_id = created["id"]
 
-            message_payload: Any = req.message or "Please review this meal photo."
-            if req.image_base64:
-                message_payload = {
-                    "role": "user",
-                    "parts": [
-                        {"text": req.message or "Please estimate this meal photo."},
+            staged_images = req.normalized_images()
+            message_payload: Any = req.message or "Please review these meal photos."
+            if staged_images:
+                default_prompt = (
+                    "Please estimate these meal photos for confirmation."
+                    if len(staged_images) > 1
+                    else "Please estimate this meal photo for confirmation."
+                )
+                parts_payload: list[dict[str, Any]] = [
+                    {"text": req.message or default_prompt}
+                ]
+                for img in staged_images:
+                    parts_payload.append(
                         {
                             "inline_data": {
-                                "mime_type": req.image_mime_type,
-                                "data": req.image_base64,
+                                "mime_type": img.mime_type,
+                                "data": img.base64,
                             }
-                        },
-                    ],
-                }
+                        }
+                    )
+                message_payload = {"role": "user", "parts": parts_payload}
 
             reply_chunks: list[str] = []
             cards: list[dict[str, Any]] = []
@@ -303,11 +327,11 @@ def create_api_app(
         parts: list[types.Part] = []
         if req.message:
             parts.append(types.Part.from_text(text=req.message))
-        if req.image_base64:
+        for img in req.normalized_images():
             parts.append(
                 types.Part.from_bytes(
-                    data=base64.b64decode(req.image_base64),
-                    mime_type=req.image_mime_type,
+                    data=base64.b64decode(img.base64),
+                    mime_type=img.mime_type,
                 )
             )
         if not parts:

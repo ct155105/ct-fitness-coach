@@ -159,3 +159,19 @@ def test_transcribe_endpoint_requires_auth_and_returns_text() -> None:
     )
     assert resp.status_code == 200
     assert resp.json()["text"] == "Log two hard-boiled eggs and a homemade mocha latte"
+
+
+def test_chat_request_accepts_multiple_staged_images() -> None:
+    from fitness_coach.api import ChatRequest
+
+    req = ChatRequest(
+        message="Northstar Cafe salmon bowl + side salad",
+        images=[
+            {"base64": "YWJj", "mime_type": "image/jpeg"},
+            {"base64": "ZGVm", "mime_type": "image/jpeg"},
+        ],
+    )
+    imgs = req.normalized_images()
+    assert len(imgs) == 2
+    assert imgs[0].base64 == "YWJj"
+    assert imgs[1].base64 == "ZGVm"

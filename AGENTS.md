@@ -46,10 +46,11 @@ Use a short, human-language heading (quoting my actual words when they nail the 
 Before proposing architectural changes or starting a new epic, read these concise repo-local docs (do not rely on IDE chat memory alone):
 - `coach_guide.md` — Human-owned domain constitution (business rules, targets, dietary exclusions).
 - `docs/ARCHITECTURE.md` — Living current-state system map, invariants, and commands (personal live cloud URLs/IDs live in gitignored `docs/LOCAL_ENV.md`).
+- `docs/REQUIREMENTS.md` — Living Requirements Ledger (`REQ-xxx`) mapping acceptance criteria directly to tests and future Epic 5 Runtime Evals.
 - `docs/DECISIONS.md` — Lightweight ADRs explaining *why* deliberate trade-offs were chosen (never silently reverse an ADR).
 - `docs/STATUS.md` — Current epic status, open Owner QC items, backlog, and hard-won operational gotchas.
 - `blog/blognotes.md` — Local-only (gitignored) Court Reporter human-agent friction & interview log (separate from public technical docs).
 
 ### Docs-as-Code Gate (Mandatory Definition of Done)
-- Every epic or architectural PR MUST update `docs/ARCHITECTURE.md` (rewritten to current truth) and `docs/STATUS.md` (current status/gotchas), and append to `docs/DECISIONS.md` whenever a meaningful trade-off is decided—committed in the **same commit/PR** as the code changes.
+- Every epic or architectural PR MUST update `docs/ARCHITECTURE.md` (rewritten to current truth), `docs/REQUIREMENTS.md` (add/update `REQ-xxx` rows & status), and `docs/STATUS.md` (current status/gotchas), and append to `docs/DECISIONS.md` whenever a meaningful trade-off is decided—committed in the **same commit/PR** as the code changes.
 

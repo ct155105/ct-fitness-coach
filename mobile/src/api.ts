@@ -144,6 +144,7 @@ export const api = {
     message: string;
     image_base64?: string;
     image_mime_type?: string;
+    images?: { base64: string; mime_type: string }[];
     session_id?: string | null;
   }): Promise<ChatResponse> {
     return request('/api/chat', {

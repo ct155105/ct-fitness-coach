@@ -20,6 +20,7 @@ export default function TodayScreen() {
     log,
     summary,
     staples,
+    workouts,
     loading,
     error,
     toast,
@@ -31,6 +32,10 @@ export default function TodayScreen() {
     cyclePhase,
     dismissToast,
   } = useLedger();
+
+  const todayWorkouts = summary
+    ? workouts.filter((w) => w.date === summary.date)
+    : [];
 
   const phaseLabel = summary
     ? `${summary.phase.toUpperCase()} · ${summary.target_calorie_delta >= 0 ? '+' : ''}${summary.target_calorie_delta}`
@@ -365,6 +370,69 @@ export default function TodayScreen() {
                   >
                     <Text style={[styles.mutedText, { color: theme.muted }]}>
                       No meals logged yet today. Tap a staple above or snap a plate in Coach.
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Today's Workouts */}
+              <View style={styles.section}>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                    Today&apos;s Workouts ({todayWorkouts.length})
+                  </Text>
+                  <Pressable onPress={() => router.push('/(tabs)/workouts')}>
+                    <Text style={{ color: theme.blue, fontSize: 13, fontWeight: '600' }}>
+                      Open Workouts
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {todayWorkouts.length > 0 ? (
+                  <View style={styles.mealList}>
+                    {todayWorkouts.map((w) => (
+                      <View
+                        key={w.id}
+                        style={[
+                          styles.card,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.border,
+                            gap: 6,
+                          },
+                        ]}
+                      >
+                        <View style={styles.rowBetween}>
+                          <Text style={[styles.mealName, { color: theme.text }]}>
+                            {w.title}
+                          </Text>
+                          <Text style={[styles.mutedText, { color: theme.blue }]}>
+                            {w.location}
+                          </Text>
+                        </View>
+                        {w.exercises.map((ex, idx) => (
+                          <Text
+                            key={`${w.id}_ex_${idx}`}
+                            style={[styles.mutedText, { color: theme.muted }]}
+                          >
+                            • {ex.name}:{' '}
+                            {ex.sets
+                              .map((s) => `${s.weight_lb} lb × ${s.reps}`)
+                              .join(', ')}
+                          </Text>
+                        ))}
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <View
+                    style={[
+                      styles.card,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <Text style={[styles.mutedText, { color: theme.muted }]}>
+                      No workouts logged yet today. Dictate a session in Coach or log sets in Workouts.
                     </Text>
                   </View>
                 )}

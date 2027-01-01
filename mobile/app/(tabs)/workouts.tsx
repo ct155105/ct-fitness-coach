@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,7 +27,7 @@ interface DraftExercise {
 
 export default function WorkoutsScreen() {
   const theme = useAppTheme();
-  const { workouts, refresh } = useLedger();
+  const { workouts, loading, refresh } = useLedger();
 
   const [title, setTitle] = useState('Upper Body Push');
   const [newExerciseName, setNewExerciseName] = useState('');
@@ -170,11 +171,60 @@ export default function WorkoutsScreen() {
     <ScrollView
       style={[styles.root, { backgroundColor: theme.bg }]}
       contentContainerStyle={styles.scroll}
+      refreshControl={
+        <RefreshControl refreshing={loading} onRefresh={() => void refresh()} />
+      }
     >
+      {/* Logged Workouts (Top of Screen so Voice/Chat & Manual Logs are Immediately Visible) */}
+      {workouts.length > 0 && (
+        <View style={styles.section}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>
+              Recent Sessions ({workouts.length})
+            </Text>
+            <Text style={[styles.mutedText, { color: theme.muted }]}>
+              Pull down to refresh
+            </Text>
+          </View>
+          {workouts.slice(0, 5).map((w) => (
+            <View
+              key={w.id}
+              style={[
+                styles.card,
+                { backgroundColor: theme.surface, borderColor: theme.border, gap: 6 },
+              ]}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={[styles.exName, { color: theme.text }]}>
+                  {w.title}
+                </Text>
+                <Text style={[styles.mutedText, { color: theme.blue }]}>
+                  {w.date} · {w.location}
+                </Text>
+              </View>
+              {w.exercises.map((ex, idx) => (
+                <Text
+                  key={`${w.id}_ex_${idx}`}
+                  style={[styles.mutedText, { color: theme.muted }]}
+                >
+                  • {ex.name}:{' '}
+                  {ex.sets.map((s) => `${s.weight_lb} lb × ${s.reps}`).join(', ')}
+                </Text>
+              ))}
+              {!!w.notes && (
+                <Text style={[styles.mutedText, { color: theme.muted }]}>
+                  Note: {w.notes}
+                </Text>
+              )}
+            </View>
+          ))}
+        </View>
+      )}
+
       {/* Header + Session Title */}
       <View style={styles.section}>
         <Text style={[styles.mutedText, { color: theme.muted }]}>
-          Life Time · Strength Logger
+          New Life Time Session · Structured Logger
         </Text>
         <TextInput
           value={title}
@@ -349,36 +399,6 @@ export default function WorkoutsScreen() {
           {saving ? 'Saving...' : 'Save Life Time Session'}
         </Text>
       </Pressable>
-
-      {/* Recent Sessions */}
-      {workouts.length > 0 && (
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Recent Sessions
-          </Text>
-          {workouts.slice(0, 5).map((w) => (
-            <View
-              key={w.id}
-              style={[
-                styles.card,
-                { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}
-            >
-              <View style={styles.rowBetween}>
-                <Text style={[styles.exName, { color: theme.text }]}>
-                  {w.title}
-                </Text>
-                <Text style={[styles.mutedText, { color: theme.muted }]}>
-                  {w.date}
-                </Text>
-              </View>
-              <Text style={[styles.mutedText, { color: theme.muted }]}>
-                {w.location} · {w.exercises.length} exercise(s)
-              </Text>
-            </View>
-          ))}
-        </View>
-      )}
     </ScrollView>
   );
 }
