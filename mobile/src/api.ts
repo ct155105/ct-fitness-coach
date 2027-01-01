@@ -3,8 +3,10 @@ import type {
   DailyLog,
   DailySummary,
   ExerciseEntry,
+  MealComponent,
   MealEntry,
   Phase,
+  StapleItem,
   TodayResponse,
   WorkoutSession,
 } from './types';
@@ -56,11 +58,23 @@ export const api = {
 
   logStaple(
     stapleId: string,
-    multiplier = 1.0
+    multiplier = 1.0,
+    components?: MealComponent[]
   ): Promise<{ meal: MealEntry; log: DailyLog; summary: DailySummary }> {
     return request(`/api/staples/${encodeURIComponent(stapleId)}/log`, {
       method: 'POST',
-      body: JSON.stringify({ multiplier }),
+      body: JSON.stringify({
+        multiplier,
+        ...(components && components.length > 0 ? { components } : {}),
+      }),
+    });
+  },
+
+  deleteStaple(
+    stapleId: string
+  ): Promise<{ removed: StapleItem; staples: StapleItem[] }> {
+    return request(`/api/staples/${encodeURIComponent(stapleId)}`, {
+      method: 'DELETE',
     });
   },
 
@@ -73,6 +87,7 @@ export const api = {
     scale?: number;
     source?: 'staple' | 'usda' | 'manual';
     staple_id?: string | null;
+    components?: MealComponent[];
     notes?: string | null;
   }): Promise<{ meal: MealEntry; log: DailyLog; summary: DailySummary }> {
     return request('/api/meals/confirm', {

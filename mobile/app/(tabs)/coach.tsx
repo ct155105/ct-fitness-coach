@@ -107,7 +107,7 @@ export default function CoachScreen() {
         session_id: sessionId,
       });
       setSessionId(res.session_id);
-      applyLedgerUpdate(res.log, res.summary);
+      applyLedgerUpdate(res.log, res.summary, res.staples);
 
       // Sync workouts list whenever Coach logs or modifies a workout session
       const touchedWorkout =

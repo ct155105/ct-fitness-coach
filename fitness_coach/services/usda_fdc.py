@@ -43,16 +43,24 @@ def _extract_macros_from_food(food: dict[str, Any]) -> dict[str, float]:
 
 
 def _search_by_data_type(
-    query: str, data_type: str, limit: int, fetch_detail: bool
+    query: str,
+    data_type: str,
+    limit: int,
+    fetch_detail: bool,
+    require_all_words: bool = True,
 ) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {
+        "api_key": config.USDA_API_KEY,
+        "query": query,
+        "dataType": data_type,
+        "pageSize": max(1, min(limit, 5)),
+    }
+    if require_all_words:
+        params["requireAllWords"] = "true"
+
     search_response = httpx.get(
         f"{_BASE_URL}/foods/search",
-        params={
-            "api_key": config.USDA_API_KEY,
-            "query": query,
-            "dataType": data_type,
-            "pageSize": max(1, min(limit, 5)),
-        },
+        params=params,
         timeout=10.0,
     )
     search_response.raise_for_status()
@@ -102,15 +110,38 @@ def search_foods(
             "USDA_API_KEY is not set. Add it to fitness_coach/.env or the environment."
         )
 
+    # 1. Whole foods: require all words in SR Legacy so branded queries like
+    # "Optimum Nutrition Gold Standard Whey" don't falsely match partial words
+    # (e.g., "Crackers, standard snack-type") and block Branded fallback.
     legacy = _search_by_data_type(
-        query=query, data_type="SR Legacy", limit=limit, fetch_detail=True
+        query=query,
+        data_type="SR Legacy",
+        limit=limit,
+        fetch_detail=True,
+        require_all_words=True,
     )
     if legacy:
         return legacy
 
+    # 2. Branded CPG fallback: strict all-words first, then relaxed brand+desc search
+    # (needed because USDA's requireAllWords checks `description` without `brandOwner`).
     if include_branded_fallback:
+        branded_strict = _search_by_data_type(
+            query=query,
+            data_type="Branded",
+            limit=limit,
+            fetch_detail=False,
+            require_all_words=True,
+        )
+        if branded_strict:
+            return branded_strict
+
         return _search_by_data_type(
-            query=query, data_type="Branded", limit=limit, fetch_detail=False
+            query=query,
+            data_type="Branded",
+            limit=limit,
+            fetch_detail=False,
+            require_all_words=False,
         )
     return []
 

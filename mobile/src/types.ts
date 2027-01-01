@@ -7,6 +7,18 @@ export interface MacroTotals {
   fat_g: number;
 }
 
+export interface MealComponent {
+  name: string;
+  quantity: number;
+  unit: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  source: 'staple' | 'usda' | 'manual';
+  staple_id?: string | null;
+}
+
 export interface MealEntry {
   id: string;
   name: string;
@@ -16,6 +28,7 @@ export interface MealEntry {
   fat_g: number;
   source: 'staple' | 'usda' | 'manual';
   staple_id?: string | null;
+  components?: MealComponent[];
   logged_at: string;
   notes?: string | null;
 }
@@ -65,6 +78,7 @@ export interface StapleItem {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  components?: MealComponent[];
   verified: boolean;
   notes?: string | null;
 }
@@ -172,4 +186,5 @@ export interface ChatResponse {
   cards: UICard[];
   log: DailyLog;
   summary: DailySummary;
+  staples?: StapleItem[];
 }

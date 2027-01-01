@@ -15,6 +15,7 @@ from fitness_coach.models import (
     DailyLog,
     ExerciseEntry,
     MacroTotals,
+    MealComponent,
     MealEntry,
     SetEntry,
     StapleItem,
@@ -192,6 +193,7 @@ class LedgerService:
 
     def __init__(self, store: LedgerStore | None = None) -> None:
         self.store: LedgerStore = store or FirestoreLedgerStore()
+        self._staples_initialized = False
 
     # --- Daily Log & Summary ---
 
@@ -208,14 +210,26 @@ class LedgerService:
 
     def list_staples(self, seed_if_empty: bool = False) -> list[StapleItem]:
         staples = self.store.list_staples()
-        if not staples and seed_if_empty:
+        if staples:
+            self._staples_initialized = True
+        elif seed_if_empty and not self._staples_initialized:
             for item in DEFAULT_STARTER_STAPLES:
                 self.store.save_staple(item)
+            self._staples_initialized = True
             staples = self.store.list_staples()
         return staples
 
     def save_staple(self, staple: StapleItem) -> StapleItem:
+        self._staples_initialized = True
         return self.store.save_staple(staple)
+
+    def delete_staple(self, staple_id: str) -> StapleItem | None:
+        self._staples_initialized = True
+        existing = self.store.get_staple(staple_id)
+        if existing is None:
+            return None
+        self.store.delete_staple(staple_id)
+        return existing
 
     def find_staple_match(self, query: str) -> StapleItem | None:
         """Matches a query against staple IDs, names, and aliases deterministically."""
@@ -234,12 +248,13 @@ class LedgerService:
     def log_meal_entry(
         self,
         name: str,
-        calories: float,
-        protein_g: float,
-        carbs_g: float,
-        fat_g: float,
+        calories: float = 0.0,
+        protein_g: float = 0.0,
+        carbs_g: float = 0.0,
+        fat_g: float = 0.0,
         source: Literal["staple", "usda", "manual"] = "manual",
         staple_id: str | None = None,
+        components: list[MealComponent] | None = None,
         notes: str | None = None,
         log_date: str | None = None,
         logged_at: str | None = None,
@@ -254,6 +269,7 @@ class LedgerService:
             fat_g=fat_g,
             source=source,
             staple_id=staple_id,
+            components=components or [],
             logged_at=logged_at or utc_now_iso(),
             notes=notes,
         )
@@ -268,10 +284,48 @@ class LedgerService:
         multiplier: float = 1.0,
         log_date: str | None = None,
         notes: str | None = None,
+        components: list[MealComponent] | None = None,
     ) -> tuple[DailyLog, MealEntry, DailySummary]:
         staple = self.store.get_staple(staple_id)
         if staple is None:
             raise KeyError(f"Staple '{staple_id}' not found.")
+
+        resolved_components: list[MealComponent] = []
+        if components:
+            resolved_components = list(components)
+            label = f"{staple.name} (Custom)"
+            return self.log_meal_entry(
+                name=label,
+                source="staple",
+                staple_id=staple.id,
+                components=resolved_components,
+                notes=notes,
+                log_date=log_date,
+            )
+
+        if staple.components:
+            for comp in staple.components:
+                scaled_comp = scale_macros(
+                    MacroTotals(
+                        calories=comp.calories,
+                        protein_g=comp.protein_g,
+                        carbs_g=comp.carbs_g,
+                        fat_g=comp.fat_g,
+                    ),
+                    multiplier,
+                )
+                resolved_components.append(
+                    comp.model_copy(
+                        update={
+                            "quantity": round(comp.quantity * multiplier, 2),
+                            "calories": scaled_comp.calories,
+                            "protein_g": scaled_comp.protein_g,
+                            "carbs_g": scaled_comp.carbs_g,
+                            "fat_g": scaled_comp.fat_g,
+                        }
+                    )
+                )
+
         scaled = scale_macros(
             MacroTotals(
                 calories=staple.calories,
@@ -290,6 +344,7 @@ class LedgerService:
             fat_g=scaled.fat_g,
             source="staple",
             staple_id=staple.id,
+            components=resolved_components,
             notes=notes,
             log_date=log_date,
         )
@@ -302,26 +357,31 @@ class LedgerService:
         protein_g: float | None = None,
         carbs_g: float | None = None,
         fat_g: float | None = None,
+        components: list[MealComponent] | None = None,
         notes: str | None = None,
     ) -> tuple[DailyLog, MealEntry, DailySummary]:
         log = self.get_or_create_daily_log(log_date)
         if not log.meals:
             raise ValueError(f"No meals logged for {log.date} to edit.")
         last = log.meals[-1]
-        updated = last.model_copy(
-            update={
-                k: v
-                for k, v in {
-                    "name": name,
-                    "calories": calories,
-                    "protein_g": protein_g,
-                    "carbs_g": carbs_g,
-                    "fat_g": fat_g,
-                    "notes": notes,
-                }.items()
-                if v is not None
-            }
-        )
+        updates: dict = {
+            k: v
+            for k, v in {
+                "name": name,
+                "calories": calories,
+                "protein_g": protein_g,
+                "carbs_g": carbs_g,
+                "fat_g": fat_g,
+                "notes": notes,
+            }.items()
+            if v is not None
+        }
+        if components is not None:
+            updates["components"] = components
+        elif any(k in updates for k in ("calories", "protein_g", "carbs_g", "fat_g")):
+            # Explicit top-level macro override replaces stale child rollup
+            updates["components"] = []
+        updated = last.model_copy(update=updates)
         # Re-validate updated fields (rounding & non-negative constraints)
         validated = MealEntry.model_validate(updated.model_dump())
         log.meals[-1] = validated

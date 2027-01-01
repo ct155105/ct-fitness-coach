@@ -19,8 +19,19 @@ def test_live_usda_sr_legacy_lookup() -> None:
     assert len(results) >= 1
     first = results[0]
     assert first["description"]
+    assert first["data_type"] == "SR Legacy"
     assert first["calories"] > 0
     assert first["protein_g"] > 0
+
+
+@pytest.mark.integration
+def test_live_usda_branded_fallback_for_optimum_nutrition() -> None:
+    if not config.USDA_API_KEY:
+        pytest.skip("USDA_API_KEY is not configured")
+    results = usda_fdc.search_foods("Optimum Nutrition Gold Standard Whey", limit=3)
+    assert len(results) >= 1
+    assert results[0]["data_type"] == "Branded"
+    assert "optimum nutrition" in results[0]["description"].lower()
 
 
 @pytest.mark.integration
@@ -53,7 +64,9 @@ def test_mcp_streamable_http_tools_list_and_call() -> None:
             "log_weight",
             "log_workout",
             "get_today_summary",
+            "list_staples",
             "save_staple",
+            "delete_staple",
         }.issubset(tool_names)
 
         # 2. MCP tools/call -> lookup_food hits staple with zero USDA call

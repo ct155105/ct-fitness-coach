@@ -96,12 +96,13 @@ def lookup_food(
     candidates: list[FoodCandidate] = []
     for match in usda_matches:
         scaled = scale_per_100g(match, quantity_g)
+        data_type = match.get("data_type", "SR Legacy")
         candidates.append(
             FoodCandidate(
                 name=match["description"],
                 source="usda",
                 fdc_id=match.get("fdc_id"),
-                serving_description=f"{quantity_g:g}g (USDA SR Legacy)",
+                serving_description=f"{quantity_g:g}g (USDA {data_type})",
                 calories=scaled.calories,
                 protein_g=scaled.protein_g,
                 carbs_g=scaled.carbs_g,

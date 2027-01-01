@@ -13,7 +13,7 @@ from typing import Any, Callable, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from fitness_coach.models import MacroTotals, StapleItem
+from fitness_coach.models import MacroTotals, MealComponent, StapleItem
 from fitness_coach.services.ledger import LedgerService
 from fitness_coach.services.nutrition_lookup import lookup_food as layer2_lookup_food
 from fitness_coach.services.nutrition_math import scale_macros, sum_macros
@@ -41,9 +41,16 @@ class FitnessToolHandlers:
 
     def _resolve_items(
         self, items: list[dict[str, Any]]
-    ) -> tuple[list[PhotoItemBreakdown], MacroTotals, Literal["staple", "usda", "manual"], str | None]:
-        """Resolves staple references and sums all item macros deterministically."""
+    ) -> tuple[
+        list[PhotoItemBreakdown],
+        list[MealComponent],
+        MacroTotals,
+        Literal["staple", "usda", "manual"],
+        str | None,
+    ]:
+        """Resolves staples (flat or composite with per-ingredient overrides) and sums macros deterministically."""
         resolved: list[PhotoItemBreakdown] = []
+        components: list[MealComponent] = []
         macro_list: list[MacroTotals] = []
         sources: set[str] = set()
         single_staple_id: str | None = None
@@ -55,30 +62,99 @@ class FitnessToolHandlers:
                 if staple is None:
                     raise ValueError(f"Unknown staple_id '{staple_id}'.")
                 mult = float(raw.get("servings", 1.0))
-                scaled = scale_macros(
-                    MacroTotals(
-                        calories=staple.calories,
-                        protein_g=staple.protein_g,
-                        carbs_g=staple.carbs_g,
-                        fat_g=staple.fat_g,
-                    ),
-                    mult,
-                )
-                item_name = (
-                    staple.name if mult == 1.0 else f"{staple.name} ({mult:g}x)"
-                )
-                resolved.append(
-                    PhotoItemBreakdown(
-                        name=item_name,
-                        calories=scaled.calories,
-                        protein_g=scaled.protein_g,
-                        carbs_g=scaled.carbs_g,
-                        fat_g=scaled.fat_g,
-                        source="staple",
+                overrides_raw = raw.get("component_overrides") or {}
+                overrides = {
+                    str(k).strip().lower(): float(v)
+                    for k, v in overrides_raw.items()
+                }
+
+                if staple.components:
+                    for comp in staple.components:
+                        comp_scale = mult
+                        new_qty = round(comp.quantity * mult, 2)
+                        comp_name_lower = comp.name.lower()
+                        for ov_key, ov_qty in overrides.items():
+                            if ov_key in comp_name_lower or comp_name_lower in ov_key:
+                                new_qty = round(ov_qty, 2)
+                                comp_scale = (
+                                    ov_qty / comp.quantity
+                                    if comp.quantity > 0
+                                    else 0.0
+                                )
+                                break
+                        if new_qty <= 0 or comp_scale <= 0:
+                            continue
+                        scaled_comp = scale_macros(
+                            MacroTotals(
+                                calories=comp.calories,
+                                protein_g=comp.protein_g,
+                                carbs_g=comp.carbs_g,
+                                fat_g=comp.fat_g,
+                            ),
+                            comp_scale,
+                        )
+                        mc = MealComponent(
+                            name=comp.name,
+                            quantity=new_qty,
+                            unit=comp.unit,
+                            calories=scaled_comp.calories,
+                            protein_g=scaled_comp.protein_g,
+                            carbs_g=scaled_comp.carbs_g,
+                            fat_g=scaled_comp.fat_g,
+                            source=comp.source,
+                            staple_id=comp.staple_id,
+                        )
+                        components.append(mc)
+                        resolved.append(
+                            PhotoItemBreakdown(
+                                name=f"{mc.quantity:g} {mc.unit} {mc.name}",
+                                calories=mc.calories,
+                                protein_g=mc.protein_g,
+                                carbs_g=mc.carbs_g,
+                                fat_g=mc.fat_g,
+                                source=mc.source,
+                            )
+                        )
+                        macro_list.append(scaled_comp)
+                        sources.add("staple")
+                else:
+                    scaled = scale_macros(
+                        MacroTotals(
+                            calories=staple.calories,
+                            protein_g=staple.protein_g,
+                            carbs_g=staple.carbs_g,
+                            fat_g=staple.fat_g,
+                        ),
+                        mult,
                     )
-                )
-                macro_list.append(scaled)
-                sources.add("staple")
+                    item_name = (
+                        staple.name if mult == 1.0 else f"{staple.name} ({mult:g}x)"
+                    )
+                    resolved.append(
+                        PhotoItemBreakdown(
+                            name=item_name,
+                            calories=scaled.calories,
+                            protein_g=scaled.protein_g,
+                            carbs_g=scaled.carbs_g,
+                            fat_g=scaled.fat_g,
+                            source="staple",
+                        )
+                    )
+                    components.append(
+                        MealComponent(
+                            name=staple.name,
+                            quantity=mult,
+                            unit=str(raw.get("unit") or staple.serving_description),
+                            calories=scaled.calories,
+                            protein_g=scaled.protein_g,
+                            carbs_g=scaled.carbs_g,
+                            fat_g=scaled.fat_g,
+                            source="staple",
+                            staple_id=staple.id,
+                        )
+                    )
+                    macro_list.append(scaled)
+                    sources.add("staple")
                 single_staple_id = staple.id if len(items) == 1 else None
             else:
                 src = raw.get("source", "usda")
@@ -90,9 +166,23 @@ class FitnessToolHandlers:
                     carbs_g=float(raw["carbs_g"]),
                     fat_g=float(raw["fat_g"]),
                 )
+                qty = float(raw.get("quantity", 1.0))
+                unit = str(raw.get("unit", "serving"))
                 resolved.append(
                     PhotoItemBreakdown(
                         name=str(raw["name"]),
+                        calories=totals.calories,
+                        protein_g=totals.protein_g,
+                        carbs_g=totals.carbs_g,
+                        fat_g=totals.fat_g,
+                        source=src,
+                    )
+                )
+                components.append(
+                    MealComponent(
+                        name=str(raw["name"]),
+                        quantity=qty,
+                        unit=unit,
                         calories=totals.calories,
                         protein_g=totals.protein_g,
                         carbs_g=totals.carbs_g,
@@ -111,7 +201,7 @@ class FitnessToolHandlers:
         else:
             overall_source = "usda"
 
-        return resolved, grand_total, overall_source, single_staple_id
+        return resolved, components, grand_total, overall_source, single_staple_id
 
     def lookup_food(
         self,
@@ -179,7 +269,8 @@ class FitnessToolHandlers:
         if not items:
             return {"status": "error", "message": "items must contain at least one item."}
         try:
-            _, total, source, staple_id = self._resolve_items(items)
+            _, components, total, source, staple_id = self._resolve_items(items)
+            stored_components = components if len(components) > 1 else []
             _, meal, summary = self.ledger.log_meal_entry(
                 name=name,
                 calories=total.calories,
@@ -188,6 +279,7 @@ class FitnessToolHandlers:
                 fat_g=total.fat_g,
                 source=source,
                 staple_id=staple_id,
+                components=stored_components,
                 notes=notes,
                 log_date=log_date,
             )
@@ -221,7 +313,7 @@ class FitnessToolHandlers:
         if not items:
             return {"status": "error", "message": "items must contain at least one item."}
         try:
-            resolved, total, _, _ = self._resolve_items(items)
+            resolved, _, total, _, _ = self._resolve_items(items)
         except Exception as exc:
             return {"status": "error", "message": f"Failed to prepare proposal: {exc}"}
 
@@ -384,26 +476,42 @@ class FitnessToolHandlers:
             "ui_card": MacroSnapshotCard(summary=summary).model_dump(),
         }
 
+    def list_staples(self) -> dict[str, Any]:
+        """Lists all saved staples in Firestore (including composite recipe ingredients)."""
+        try:
+            staples = self.ledger.list_staples(seed_if_empty=False)
+        except Exception as exc:
+            return {"status": "error", "message": f"Failed to list staples: {exc}"}
+        return {
+            "status": "success",
+            "count": len(staples),
+            "staples": [s.model_dump() for s in staples],
+        }
+
     def save_staple(
         self,
         staple_id: str,
         name: str,
         serving_description: str,
-        calories: float,
-        protein_g: float,
-        carbs_g: float,
-        fat_g: float,
+        calories: float = 0.0,
+        protein_g: float = 0.0,
+        carbs_g: float = 0.0,
+        fat_g: float = 0.0,
         aliases: list[str] | None = None,
+        components: list[dict[str, Any]] | None = None,
         notes: str | None = None,
         verified: bool = True,
     ) -> dict[str, Any]:
-        """Creates or updates a verified recurring staple in Firestore `staples`.
+        """Creates or updates a verified recurring staple (flat brand OR composite recipe).
 
-        Use this when Chris provides exact nutrition-label macros for a branded
-        item (e.g. Optimum Nutrition Gold Standard Whey) or recurring homemade
-        recipe so future lookups resolve instantly via Layer 2 staples.
+        For a composite meal/shake (e.g. Protein Shake with whey + banana + milk),
+        pass `components` with each ingredient's `name`, `quantity`, `unit`, and macros;
+        Layer 1 Python deterministically sums the parent staple macros.
         """
         try:
+            parsed_components = [
+                MealComponent.model_validate(c) for c in (components or [])
+            ]
             staple = StapleItem(
                 id=staple_id,
                 name=name,
@@ -413,6 +521,7 @@ class FitnessToolHandlers:
                 protein_g=protein_g,
                 carbs_g=carbs_g,
                 fat_g=fat_g,
+                components=parsed_components,
                 verified=verified,
                 notes=notes,
             )
@@ -424,9 +533,29 @@ class FitnessToolHandlers:
             "message": (
                 f"Saved verified staple '{saved.name}' ({saved.id}): "
                 f"{saved.calories} kcal, {saved.protein_g}g P, "
-                f"{saved.carbs_g}g C, {saved.fat_g}g F per {saved.serving_description}."
+                f"{saved.carbs_g}g C, {saved.fat_g}g F per {saved.serving_description}"
+                + (
+                    f" ({len(saved.components)} ingredients)"
+                    if saved.components
+                    else ""
+                )
+                + "."
             ),
             "staple": saved.model_dump(),
+        }
+
+    def delete_staple(self, staple_id: str) -> dict[str, Any]:
+        """Permanently deletes a staple from Firestore `staples` by its `staple_id`."""
+        try:
+            removed = self.ledger.delete_staple(staple_id)
+        except Exception as exc:
+            return {"status": "error", "message": f"Failed to delete staple: {exc}"}
+        if removed is None:
+            return {"status": "error", "message": f"Staple '{staple_id}' not found."}
+        return {
+            "status": "success",
+            "message": f"Deleted staple '{removed.name}' ({removed.id}).",
+            "removed": removed.model_dump(),
         }
 
     def as_adk_tools(self) -> list[Callable[..., dict[str, Any]]]:
@@ -440,7 +569,9 @@ class FitnessToolHandlers:
             self.log_weight,
             self.log_workout,
             self.get_today_summary,
+            self.list_staples,
             self.save_staple,
+            self.delete_staple,
         ]
 
 
@@ -544,19 +675,25 @@ def create_mcp_server(handlers: FitnessToolHandlers | None = None) -> MCPServer:
         return h.get_today_summary(log_date=log_date)
 
     @mcp.tool()
+    def list_staples() -> dict[str, Any]:
+        """List all saved recurring staples and composite recipes in Firestore staples."""
+        return h.list_staples()
+
+    @mcp.tool()
     def save_staple(
         staple_id: str,
         name: str,
         serving_description: str,
-        calories: float,
-        protein_g: float,
-        carbs_g: float,
-        fat_g: float,
+        calories: float = 0.0,
+        protein_g: float = 0.0,
+        carbs_g: float = 0.0,
+        fat_g: float = 0.0,
         aliases: list[str] | None = None,
+        components: list[dict[str, Any]] | None = None,
         notes: str | None = None,
         verified: bool = True,
     ) -> dict[str, Any]:
-        """Save or update a verified recurring staple (brand or recipe) in Firestore staples."""
+        """Save or update a verified recurring staple (flat brand or composite recipe with `components`)."""
         return h.save_staple(
             staple_id=staple_id,
             name=name,
@@ -566,8 +703,14 @@ def create_mcp_server(handlers: FitnessToolHandlers | None = None) -> MCPServer:
             carbs_g=carbs_g,
             fat_g=fat_g,
             aliases=aliases,
+            components=components,
             notes=notes,
             verified=verified,
         )
+
+    @mcp.tool()
+    def delete_staple(staple_id: str) -> dict[str, Any]:
+        """Permanently delete a saved staple from Firestore staples by its staple_id."""
+        return h.delete_staple(staple_id=staple_id)
 
     return mcp

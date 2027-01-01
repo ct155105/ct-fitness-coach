@@ -47,19 +47,46 @@ class MacroTotals(BaseModel):
         return round(float(value), 1)
 
 
-class MealEntry(BaseModel):
-    """A single logged meal or drink inside a DailyLog."""
+class MealComponent(BaseModel):
+    """An individual ingredient inside a composite MealEntry or StapleItem."""
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(..., min_length=1)
     name: str = Field(..., min_length=1)
+    quantity: float = Field(default=1.0, gt=0.0)
+    unit: str = Field(default="serving", min_length=1)
     calories: float = Field(..., ge=0.0)
     protein_g: float = Field(..., ge=0.0)
     carbs_g: float = Field(..., ge=0.0)
     fat_g: float = Field(..., ge=0.0)
     source: Literal["staple", "usda", "manual"] = "manual"
     staple_id: str | None = None
+
+    @field_validator("quantity")
+    @classmethod
+    def _round_quantity(cls, value: float) -> float:
+        return round(float(value), 2)
+
+    @field_validator("calories", "protein_g", "carbs_g", "fat_g")
+    @classmethod
+    def _round_macro(cls, value: float) -> float:
+        return round(float(value), 1)
+
+
+class MealEntry(BaseModel):
+    """A single logged meal or drink inside a DailyLog (flat or composite)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1)
+    calories: float = Field(default=0.0, ge=0.0)
+    protein_g: float = Field(default=0.0, ge=0.0)
+    carbs_g: float = Field(default=0.0, ge=0.0)
+    fat_g: float = Field(default=0.0, ge=0.0)
+    source: Literal["staple", "usda", "manual"] = "manual"
+    staple_id: str | None = None
+    components: list[MealComponent] = Field(default_factory=list)
     logged_at: str = Field(default_factory=utc_now_iso)
     notes: str | None = None
 
@@ -67,6 +94,16 @@ class MealEntry(BaseModel):
     @classmethod
     def _round_macro(cls, value: float) -> float:
         return round(float(value), 1)
+
+    @model_validator(mode="after")
+    def _rollup_components(self) -> MealEntry:
+        """Deterministically sums parent macros from child ingredients when present."""
+        if self.components:
+            self.calories = round(sum(c.calories for c in self.components), 1)
+            self.protein_g = round(sum(c.protein_g for c in self.components), 1)
+            self.carbs_g = round(sum(c.carbs_g for c in self.components), 1)
+            self.fat_g = round(sum(c.fat_g for c in self.components), 1)
+        return self
 
 
 class DailyLog(BaseModel):
@@ -196,7 +233,7 @@ class WorkoutSession(BaseModel):
 
 
 class StapleItem(BaseModel):
-    """Verified recurring meal or drink template (`staples/{slug}`)."""
+    """Verified recurring meal, brand, or composite recipe template (`staples/{slug}`)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -204,10 +241,11 @@ class StapleItem(BaseModel):
     name: str = Field(..., min_length=1)
     aliases: list[str] = Field(default_factory=list)
     serving_description: str = Field(..., min_length=1)
-    calories: float = Field(..., ge=0.0)
-    protein_g: float = Field(..., ge=0.0)
-    carbs_g: float = Field(..., ge=0.0)
-    fat_g: float = Field(..., ge=0.0)
+    calories: float = Field(default=0.0, ge=0.0)
+    protein_g: float = Field(default=0.0, ge=0.0)
+    carbs_g: float = Field(default=0.0, ge=0.0)
+    fat_g: float = Field(default=0.0, ge=0.0)
+    components: list[MealComponent] = Field(default_factory=list)
     verified: bool = True
     notes: str | None = None
 
@@ -224,6 +262,16 @@ class StapleItem(BaseModel):
     @classmethod
     def _round_macro(cls, value: float) -> float:
         return round(float(value), 1)
+
+    @model_validator(mode="after")
+    def _rollup_components(self) -> StapleItem:
+        """Deterministically sums recipe staple macros from child ingredients when present."""
+        if self.components:
+            self.calories = round(sum(c.calories for c in self.components), 1)
+            self.protein_g = round(sum(c.protein_g for c in self.components), 1)
+            self.carbs_g = round(sum(c.carbs_g for c in self.components), 1)
+            self.fat_g = round(sum(c.fat_g for c in self.components), 1)
+        return self
 
     def to_firestore(self) -> dict[str, Any]:
         """Serializes the staple item to a Firestore-compatible dict."""

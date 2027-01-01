@@ -11,7 +11,7 @@ flowchart TB
 
     subgraph CloudRun["Cloud Run: ct-fitness-coach-api (1Gi · Layers 1 & 2)"]
         REST["/api/* — Deterministic REST (1-tap staples, meals, workouts)"]
-        MCP["/mcp/ — Streamable HTTP MCP 2.x Server (9 tools)"]
+        MCP["/mcp/ — Streamable HTTP MCP 2.x Server (11 tools)"]
         Proxy["/api/chat — Thin Proxy to Agent Runtime"]
     end
 
@@ -20,7 +20,7 @@ flowchart TB
     end
 
     Firestore[("Cloud Firestore: (default) Native")]
-    USDA["USDA FoodData Central (SR Legacy)"]
+    USDA["USDA FoodData Central (SR Legacy + Branded)"]
 
     Mobile -->|"HTTPS + Bearer Token"| REST
     Mobile -->|"HTTPS + Bearer Token"| Proxy
@@ -49,10 +49,10 @@ flowchart TB
 - `coach_guide.md` — **Human-owned domain constitution** (targets, cut/maint/bulk rule, dietary exclusions, staples, tone). Never edit silently.
 - `fitness_coach/` — Python 3.12 (`uv`) backend & ADK agent:
   - `config.py` — Centralized `.env` config (`FIRESTORE_PROJECT_ID` intentionally separate from `GOOGLE_CLOUD_PROJECT`).
-  - `models.py` — Pydantic v2 schemas (`DailyLog`, `MealEntry`, `MacroTotals`, `WorkoutSession`, `StapleItem`) with deterministic `effective_calorie_target()`.
+  - `models.py` — Pydantic v2 schemas (`DailyLog`, `MealEntry`, `MealComponent`, `MacroTotals`, `WorkoutSession`, `StapleItem`) with deterministic `effective_calorie_target()` and composite ingredient rollup.
   - `services/` — **Layers 1 & 2 (zero ADK imports)**: `firestore_client.py`, `nutrition_math.py`, `ledger.py`, `usda_fdc.py`, `nutrition_lookup.py`.
   - `ui_cards.py` — Typed Pydantic v2 **Structured Generative UI** card union (`meal_logged`, `meal_options`, `photo_confirm`, `workout_logged`, `macro_snapshot`).
-  - `mcp_server.py` — Stateless Streamable HTTP **MCP 2.x (`MCPServer`)** exposing 8 deterministic tools.
+  - `mcp_server.py` — Stateless Streamable HTTP **MCP 2.x (`MCPServer`)** exposing 11 deterministic tools (including `list_staples`, `save_staple`, `delete_staple`, and composite `component_overrides`).
   - `api.py` — Unified FastAPI app mounting `/mcp`, `/api/*`, `/api/transcribe` (push-to-talk audio transcription via `gemini-helium`), and `/api/chat` (bearer-token protected; `/health` public).
   - `agent.py` — ADK `root_agent` on `gemini-4-neon`, wired to `/mcp/` via `McpToolset(StreamableHTTPConnectionParams(...))`.
   - `requirements.txt` & `.ae_ignore` — Packaging manifest for `adk deploy agent_engine`.

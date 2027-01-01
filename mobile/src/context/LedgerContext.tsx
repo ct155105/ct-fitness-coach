@@ -10,6 +10,7 @@ import { api } from '../api';
 import type {
   DailyLog,
   DailySummary,
+  MealComponent,
   Phase,
   StapleItem,
   WorkoutSession,
@@ -24,8 +25,16 @@ interface LedgerContextValue {
   error: string | null;
   toast: { message: string; canUndoMeal?: boolean } | null;
   refresh: () => Promise<void>;
-  applyLedgerUpdate: (log: DailyLog, summary: DailySummary) => void;
-  logStaple: (staple: StapleItem) => Promise<void>;
+  applyLedgerUpdate: (
+    log: DailyLog,
+    summary: DailySummary,
+    staples?: StapleItem[]
+  ) => void;
+  logStaple: (
+    staple: StapleItem,
+    components?: MealComponent[]
+  ) => Promise<void>;
+  deleteStaple: (staple: StapleItem) => Promise<void>;
   confirmMealOption: (payload: {
     name: string;
     calories: number;
@@ -35,6 +44,7 @@ interface LedgerContextValue {
     scale?: number;
     source?: 'staple' | 'usda' | 'manual';
     staple_id?: string | null;
+    components?: MealComponent[];
     notes?: string | null;
   }) => Promise<void>;
   undoLastMeal: () => Promise<void>;
@@ -90,22 +100,34 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const applyLedgerUpdate = useCallback(
-    (nextLog: DailyLog, nextSummary: DailySummary) => {
+    (nextLog: DailyLog, nextSummary: DailySummary, nextStaples?: StapleItem[]) => {
       setLog(nextLog);
       setSummary(nextSummary);
+      if (nextStaples) {
+        setStaples(nextStaples);
+      }
     },
     []
   );
 
   const logStaple = useCallback(
-    async (staple: StapleItem) => {
-      const res = await api.logStaple(staple.id, 1.0);
+    async (staple: StapleItem, components?: MealComponent[]) => {
+      const res = await api.logStaple(staple.id, 1.0, components);
       setLog(res.log);
       setSummary(res.summary);
       showToast(
-        `Logged ${staple.name} (${staple.calories} kcal · ${staple.protein_g}g P)`,
+        `Logged ${res.meal.name} (${res.meal.calories} kcal · ${res.meal.protein_g}g P)`,
         true
       );
+    },
+    [showToast]
+  );
+
+  const deleteStaple = useCallback(
+    async (staple: StapleItem) => {
+      const res = await api.deleteStaple(staple.id);
+      setStaples(res.staples);
+      showToast(`Deleted staple "${res.removed.name}"`, false);
     },
     [showToast]
   );
@@ -120,6 +142,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       scale?: number;
       source?: 'staple' | 'usda' | 'manual';
       staple_id?: string | null;
+      components?: MealComponent[];
       notes?: string | null;
     }) => {
       const res = await api.confirmMeal(payload);
@@ -181,6 +204,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         refresh,
         applyLedgerUpdate,
         logStaple,
+        deleteStaple,
         confirmMealOption,
         undoLastMeal,
         deleteMeal,

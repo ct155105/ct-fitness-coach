@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from fitness_coach import config
-from fitness_coach.models import StapleItem
+from fitness_coach.models import MealComponent, StapleItem
 from fitness_coach.services.ledger import LedgerService
 from fitness_coach.mcp_server import (
     FitnessToolHandlers,
@@ -41,6 +41,7 @@ class StapleLogRequest(BaseModel):
     multiplier: float = Field(default=1.0, gt=0.0)
     log_date: str | None = None
     notes: str | None = None
+    components: list[MealComponent] | None = None
 
 
 class ConfirmMealRequest(BaseModel):
@@ -52,6 +53,7 @@ class ConfirmMealRequest(BaseModel):
     scale: float = Field(default=1.0, gt=0.0)
     source: Literal["staple", "usda", "manual"] = "usda"
     staple_id: str | None = None
+    components: list[MealComponent] | None = None
     log_date: str | None = None
     notes: str | None = None
 
@@ -387,6 +389,19 @@ def create_api_app(
         saved = svc.save_staple(staple)
         return {"staple": saved.model_dump()}
 
+    @app.delete("/api/staples/{staple_id}")
+    def delete_staple_endpoint(staple_id: str) -> dict[str, Any]:
+        removed = svc.delete_staple(staple_id)
+        if removed is None:
+            raise HTTPException(
+                status_code=404, detail=f"Staple '{staple_id}' not found."
+            )
+        staples = svc.list_staples(seed_if_empty=False)
+        return {
+            "removed": removed.model_dump(),
+            "staples": [s.model_dump() for s in staples],
+        }
+
     @app.post("/api/staples/{staple_id}/log")
     def log_staple_endpoint(staple_id: str, body: StapleLogRequest) -> dict[str, Any]:
         try:
@@ -395,6 +410,7 @@ def create_api_app(
                 multiplier=body.multiplier,
                 log_date=body.log_date,
                 notes=body.notes,
+                components=body.components,
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -407,6 +423,20 @@ def create_api_app(
     @app.post("/api/meals/confirm")
     def confirm_meal_endpoint(body: ConfirmMealRequest) -> dict[str, Any]:
         label = body.name if body.scale == 1.0 else f"{body.name} ({body.scale:g}x)"
+        scaled_components: list[MealComponent] = []
+        if body.components:
+            for comp in body.components:
+                scaled_components.append(
+                    comp.model_copy(
+                        update={
+                            "quantity": round(comp.quantity * body.scale, 2),
+                            "calories": round(comp.calories * body.scale, 1),
+                            "protein_g": round(comp.protein_g * body.scale, 1),
+                            "carbs_g": round(comp.carbs_g * body.scale, 1),
+                            "fat_g": round(comp.fat_g * body.scale, 1),
+                        }
+                    )
+                )
         log, meal, summary = svc.log_meal_entry(
             name=label,
             calories=round(body.calories * body.scale, 1),
@@ -415,6 +445,7 @@ def create_api_app(
             fat_g=round(body.fat_g * body.scale, 1),
             source=body.source,
             staple_id=body.staple_id,
+            components=scaled_components,
             notes=body.notes,
             log_date=body.log_date,
         )
@@ -561,12 +592,14 @@ def create_api_app(
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Chat failed: {exc}") from exc
         log, summary = svc.get_daily_summary(log_date=body.log_date)
+        staples = svc.list_staples(seed_if_empty=False)
         return {
             "session_id": session_id or str(uuid.uuid4()),
             "reply": reply,
             "cards": cards,
             "log": log.model_dump(),
             "summary": summary.model_dump(),
+            "staples": [s.model_dump() for s in staples],
         }
 
     # Mount the Streamable HTTP MCP server at /mcp

@@ -175,3 +175,86 @@ def test_chat_request_accepts_multiple_staged_images() -> None:
     assert len(imgs) == 2
     assert imgs[0].base64 == "YWJj"
     assert imgs[1].base64 == "ZGVm"
+
+
+def test_delete_staple_and_log_customized_composite_staple() -> None:
+    client = _make_client("tok")
+    headers = {"Authorization": "Bearer tok"}
+
+    # Seed & then delete dummy mocha staple
+    today = client.get("/api/today?date=2026-12-31", headers=headers)
+    assert len(today.json()["staples"]) == 3
+
+    del_resp = client.delete("/api/staples/homemade_mocha_latte", headers=headers)
+    assert del_resp.status_code == 200
+    assert del_resp.json()["removed"]["id"] == "homemade_mocha_latte"
+    assert len(del_resp.json()["staples"]) == 2
+
+    # Save a composite staple and log a customized version via REST
+    upsert = client.post(
+        "/api/staples",
+        json={
+            "id": "morning_shake",
+            "name": "Morning Shake",
+            "aliases": ["shake"],
+            "serving_description": "1 shake",
+            "components": [
+                {
+                    "name": "ON Whey",
+                    "quantity": 2.0,
+                    "unit": "scoop",
+                    "calories": 240.0,
+                    "protein_g": 48.0,
+                    "carbs_g": 6.0,
+                    "fat_g": 3.0,
+                    "source": "staple",
+                },
+                {
+                    "name": "Banana",
+                    "quantity": 1.0,
+                    "unit": "banana",
+                    "calories": 105.0,
+                    "protein_g": 1.3,
+                    "carbs_g": 27.0,
+                    "fat_g": 0.4,
+                    "source": "usda",
+                },
+            ],
+        },
+        headers=headers,
+    )
+    assert upsert.status_code == 200
+    assert upsert.json()["staple"]["calories"] == 345.0
+
+    logged = client.post(
+        "/api/staples/morning_shake/log",
+        json={
+            "log_date": "2026-12-31",
+            "components": [
+                {
+                    "name": "ON Whey",
+                    "quantity": 1.0,
+                    "unit": "scoop",
+                    "calories": 120.0,
+                    "protein_g": 24.0,
+                    "carbs_g": 3.0,
+                    "fat_g": 1.5,
+                    "source": "staple",
+                },
+                {
+                    "name": "Banana",
+                    "quantity": 0.5,
+                    "unit": "banana",
+                    "calories": 52.5,
+                    "protein_g": 0.7,
+                    "carbs_g": 13.5,
+                    "fat_g": 0.2,
+                    "source": "usda",
+                },
+            ],
+        },
+        headers=headers,
+    )
+    assert logged.status_code == 200
+    assert logged.json()["meal"]["calories"] == 172.5
+    assert len(logged.json()["meal"]["components"]) == 2

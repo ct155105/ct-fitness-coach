@@ -191,3 +191,85 @@ def test_save_staple_persists_verified_brand_for_future_lookups() -> None:
     assert found["match_type"] == "staple"
     assert found["candidates"][0]["calories"] == 240.0
     assert found["candidates"][0]["protein_g"] == 48.0
+
+
+def test_composite_staple_rollup_and_component_overrides() -> None:
+    handlers = _make_handlers()
+    saved = handlers.save_staple(
+        staple_id="custom_protein_shake",
+        name="Standard Protein Shake",
+        aliases=["standard protein shake", "my shake"],
+        serving_description="1 shake (2 scoops whey + 1 banana + 1 cup Fairlife)",
+        components=[
+            {
+                "name": "Optimum Nutrition Whey",
+                "quantity": 2.0,
+                "unit": "scoop",
+                "calories": 240.0,
+                "protein_g": 48.0,
+                "carbs_g": 6.0,
+                "fat_g": 3.0,
+                "source": "staple",
+            },
+            {
+                "name": "Banana",
+                "quantity": 1.0,
+                "unit": "medium",
+                "calories": 105.0,
+                "protein_g": 1.3,
+                "carbs_g": 27.0,
+                "fat_g": 0.4,
+                "source": "usda",
+            },
+            {
+                "name": "Fairlife 2% Milk",
+                "quantity": 1.0,
+                "unit": "cup",
+                "calories": 120.0,
+                "protein_g": 13.0,
+                "carbs_g": 6.0,
+                "fat_g": 4.5,
+                "source": "usda",
+            },
+        ],
+    )
+    assert saved["status"] == "success"
+    assert saved["staple"]["calories"] == 465.0
+    assert saved["staple"]["protein_g"] == 62.3
+    assert len(saved["staple"]["components"]) == 3
+
+    # Log with 1 scoop whey and 0.5 banana override
+    logged = handlers.log_meal(
+        name="Protein Shake (1 scoop, half banana)",
+        log_date="2026-12-31",
+        items=[
+            {
+                "staple_id": "custom_protein_shake",
+                "component_overrides": {"whey": 1.0, "banana": 0.5},
+            }
+        ],
+    )
+    assert logged["status"] == "success"
+    # 120 + 52.5 + 120 = 292.5 kcal; 24 + 0.65 (rounded 0.7) + 13 = 37.7g P
+    assert logged["meal"]["calories"] == 292.5
+    assert logged["meal"]["protein_g"] == 37.7
+    assert len(logged["meal"]["components"]) == 3
+    assert logged["meal"]["components"][0]["quantity"] == 1.0
+    assert logged["meal"]["components"][1]["quantity"] == 0.5
+
+
+def test_list_and_delete_staple_prevent_dummy_resurrection() -> None:
+    handlers = _make_handlers()
+    initial = handlers.list_staples()
+    assert initial["status"] == "success"
+    assert initial["count"] == 3
+
+    deleted = handlers.delete_staple("homemade_mocha_latte")
+    assert deleted["status"] == "success"
+    assert deleted["removed"]["id"] == "homemade_mocha_latte"
+
+    # Delete the rest and ensure auto-seeder does NOT resurrect dummy staples
+    handlers.delete_staple("whey_protein_shake")
+    handlers.delete_staple("boiled_eggs_2")
+    assert handlers.ledger.list_staples(seed_if_empty=True) == []
+    assert handlers.list_staples()["count"] == 0

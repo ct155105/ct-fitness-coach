@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAppTheme } from '../../theme';
 import type {
+  MealComponent,
   MealOptionItem,
   PhotoConfirmCard,
   UICard,
@@ -19,6 +20,7 @@ interface Props {
     scale?: number;
     source?: 'staple' | 'usda' | 'manual';
     staple_id?: string | null;
+    components?: MealComponent[];
     notes?: string | null;
   }) => Promise<void>;
   onUndoMeal: () => Promise<void>;
@@ -121,6 +123,19 @@ function PhotoConfirmCardView({
                   fat_g: card.fat_g,
                   scale,
                   source: 'usda',
+                  components:
+                    card.items.length > 1
+                      ? card.items.map((item) => ({
+                          name: item.name,
+                          quantity: 1,
+                          unit: 'portion',
+                          calories: item.calories,
+                          protein_g: item.protein_g,
+                          carbs_g: item.carbs_g,
+                          fat_g: item.fat_g,
+                          source: item.source,
+                        }))
+                      : undefined,
                   notes: card.notes,
                 });
                 setStatus('logged');
@@ -298,6 +313,19 @@ export function GenUICardRenderer({
           {card.meal.calories} kcal · {card.meal.protein_g}g P ·{' '}
           {card.meal.carbs_g}g C · {card.meal.fat_g}g F
         </Text>
+        {card.meal.components && card.meal.components.length > 0 && (
+          <View style={styles.breakdownList}>
+            {card.meal.components.map((comp, idx) => (
+              <Text
+                key={`${card.meal.id}_comp_${idx}`}
+                style={[styles.subText, { color: theme.muted }]}
+              >
+                • {comp.quantity} {comp.unit} {comp.name}: {comp.calories} kcal ·{' '}
+                {comp.protein_g}g P
+              </Text>
+            ))}
+          </View>
+        )}
         <Text style={[styles.subText, { color: theme.muted }]}>
           Remaining today: {card.summary.remaining_calories} kcal ·{' '}
           {card.summary.remaining_protein_min}g min P

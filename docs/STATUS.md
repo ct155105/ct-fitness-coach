@@ -7,7 +7,7 @@
 | Epic | Status | Notes |
 |---|---|---|
 | **Epic 1: Foundation, Domain Rules & Data Model** | **Done** (Owner Signed Off) | `coach_guide.md`, Pydantic models, dedicated GCP project & Firestore `(default)`. |
-| **Epic 2: Frictionless Logging, MCP + Agent Runtime & Mobile v0.1** | **Built & Deployed — Awaiting Owner QC** | All Agent QC gates green (25 unit tests, 3 live integration tests, 0 mobile TS errors, live Cloud Run + Agent Runtime + 9 MCP tools + Expo native Markdown/voice/multi-photo verified). |
+| **Epic 2: Frictionless Logging, MCP + Agent Runtime & Mobile v0.1** | **Built & Deployed — Awaiting Owner QC** | All Agent QC gates green (28 unit tests, 4 live integration tests, 0 mobile TS errors, live Cloud Run + Agent Runtime + 11 MCP tools + composite meals/staples + Manage Staples UI verified). |
 | **Epic 3: Daily Coaching & Weekly Pattern Synthesis** | **Not Started** | Midday course-correction, Life Time lift progression prefill, 7-day synthesis & `Trends` charts. |
 | **Epic 4: Lightweight Software Factory** | **Not Started** | Plain-English PRD → PR evolution loop, `<10s` regression safety net, Day-30 evolution test. |
 | **Epic 5: Observability & Runtime Evals** | **Not Started** | Full Cloud Trace / Agent Platform observability + automated runtime trajectory evals (`adk eval` / Gen AI Evaluation Service) gating Software Factory PRs. |
