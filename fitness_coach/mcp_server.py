@@ -13,7 +13,7 @@ from typing import Any, Callable, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from fitness_coach.models import MacroTotals
+from fitness_coach.models import MacroTotals, StapleItem
 from fitness_coach.services.ledger import LedgerService
 from fitness_coach.services.nutrition_lookup import lookup_food as layer2_lookup_food
 from fitness_coach.services.nutrition_math import scale_macros, sum_macros
@@ -384,6 +384,51 @@ class FitnessToolHandlers:
             "ui_card": MacroSnapshotCard(summary=summary).model_dump(),
         }
 
+    def save_staple(
+        self,
+        staple_id: str,
+        name: str,
+        serving_description: str,
+        calories: float,
+        protein_g: float,
+        carbs_g: float,
+        fat_g: float,
+        aliases: list[str] | None = None,
+        notes: str | None = None,
+        verified: bool = True,
+    ) -> dict[str, Any]:
+        """Creates or updates a verified recurring staple in Firestore `staples`.
+
+        Use this when Chris provides exact nutrition-label macros for a branded
+        item (e.g. Optimum Nutrition Gold Standard Whey) or recurring homemade
+        recipe so future lookups resolve instantly via Layer 2 staples.
+        """
+        try:
+            staple = StapleItem(
+                id=staple_id,
+                name=name,
+                aliases=aliases or [],
+                serving_description=serving_description,
+                calories=calories,
+                protein_g=protein_g,
+                carbs_g=carbs_g,
+                fat_g=fat_g,
+                verified=verified,
+                notes=notes,
+            )
+            saved = self.ledger.save_staple(staple)
+        except Exception as exc:
+            return {"status": "error", "message": f"Failed to save staple: {exc}"}
+        return {
+            "status": "success",
+            "message": (
+                f"Saved verified staple '{saved.name}' ({saved.id}): "
+                f"{saved.calories} kcal, {saved.protein_g}g P, "
+                f"{saved.carbs_g}g C, {saved.fat_g}g F per {saved.serving_description}."
+            ),
+            "staple": saved.model_dump(),
+        }
+
     def as_adk_tools(self) -> list[Callable[..., dict[str, Any]]]:
         """Returns bound tool functions for direct in-process ADK testing."""
         return [
@@ -395,6 +440,7 @@ class FitnessToolHandlers:
             self.log_weight,
             self.log_workout,
             self.get_today_summary,
+            self.save_staple,
         ]
 
 
@@ -496,5 +542,32 @@ def create_mcp_server(handlers: FitnessToolHandlers | None = None) -> MCPServer:
     def get_today_summary(log_date: str | None = None) -> dict[str, Any]:
         """Get today's exact consumed macros, effective calorie target, remaining budgets, and meals."""
         return h.get_today_summary(log_date=log_date)
+
+    @mcp.tool()
+    def save_staple(
+        staple_id: str,
+        name: str,
+        serving_description: str,
+        calories: float,
+        protein_g: float,
+        carbs_g: float,
+        fat_g: float,
+        aliases: list[str] | None = None,
+        notes: str | None = None,
+        verified: bool = True,
+    ) -> dict[str, Any]:
+        """Save or update a verified recurring staple (brand or recipe) in Firestore staples."""
+        return h.save_staple(
+            staple_id=staple_id,
+            name=name,
+            serving_description=serving_description,
+            calories=calories,
+            protein_g=protein_g,
+            carbs_g=carbs_g,
+            fat_g=fat_g,
+            aliases=aliases,
+            notes=notes,
+            verified=verified,
+        )
 
     return mcp

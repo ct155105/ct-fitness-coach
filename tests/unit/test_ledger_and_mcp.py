@@ -169,3 +169,25 @@ def test_workout_log_edit_and_undo() -> None:
     undone = handlers.undo_last_entry(entry_type="workout")
     assert undone["status"] == "success"
     assert handlers.ledger.list_workouts() == []
+
+
+def test_save_staple_persists_verified_brand_for_future_lookups() -> None:
+    handlers = _make_handlers()
+    saved = handlers.save_staple(
+        staple_id="on_gold_standard_whey",
+        name="Optimum Nutrition Gold Standard Whey",
+        aliases=["optimum nutrition whey", "optimal nutrition whey", "on whey"],
+        serving_description="1 scoop (30.4g)",
+        calories=120.0,
+        protein_g=24.0,
+        carbs_g=3.0,
+        fat_g=1.5,
+        verified=True,
+    )
+    assert saved["status"] == "success"
+
+    found = handlers.lookup_food("Optimal Nutrition Whey", servings=2.0)
+    assert found["status"] == "success"
+    assert found["match_type"] == "staple"
+    assert found["candidates"][0]["calories"] == 240.0
+    assert found["candidates"][0]["protein_g"] == 48.0

@@ -24,6 +24,7 @@ import { SaveFormat, manipulateAsync } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
 import { api } from '@/src/api';
+import { MarkdownText } from '@/src/components/MarkdownText';
 import { GenUICardRenderer } from '@/src/components/cards/GenUICardRenderer';
 import { useLedger } from '@/src/context/LedgerContext';
 import { useAppTheme } from '@/src/theme';
@@ -354,15 +355,11 @@ export default function CoachScreen() {
                 </ScrollView>
               )}
               {!!msg.text && (
-                <Text
-                  style={{
-                    color: msg.role === 'user' ? '#ffffff' : theme.text,
-                    fontSize: 14,
-                    lineHeight: 20,
-                  }}
-                >
-                  {msg.text}
-                </Text>
+                <MarkdownText
+                  content={msg.text}
+                  color={msg.role === 'user' ? '#ffffff' : theme.text}
+                  isUser={msg.role === 'user'}
+                />
               )}
             </View>
 

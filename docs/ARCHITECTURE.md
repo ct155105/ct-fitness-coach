@@ -11,7 +11,7 @@ flowchart TB
 
     subgraph CloudRun["Cloud Run: ct-fitness-coach-api (1Gi · Layers 1 & 2)"]
         REST["/api/* — Deterministic REST (1-tap staples, meals, workouts)"]
-        MCP["/mcp/ — Streamable HTTP MCP 2.x Server (8 tools)"]
+        MCP["/mcp/ — Streamable HTTP MCP 2.x Server (9 tools)"]
         Proxy["/api/chat — Thin Proxy to Agent Runtime"]
     end
 

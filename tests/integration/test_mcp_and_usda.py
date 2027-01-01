@@ -53,6 +53,7 @@ def test_mcp_streamable_http_tools_list_and_call() -> None:
             "log_weight",
             "log_workout",
             "get_today_summary",
+            "save_staple",
         }.issubset(tool_names)
 
         # 2. MCP tools/call -> lookup_food hits staple with zero USDA call
