@@ -10,6 +10,7 @@ import { api } from '../api';
 import type {
   DailyLog,
   DailySummary,
+  ExerciseEntry,
   MealComponent,
   Phase,
   StapleItem,
@@ -35,6 +36,17 @@ interface LedgerContextValue {
     components?: MealComponent[]
   ) => Promise<void>;
   deleteStaple: (staple: StapleItem) => Promise<void>;
+  deleteWorkout: (workout: WorkoutSession) => Promise<void>;
+  updateWorkout: (
+    workoutId: string,
+    payload: {
+      title?: string;
+      exercises?: ExerciseEntry[];
+      location?: string;
+      duration_min?: number;
+      notes?: string;
+    }
+  ) => Promise<void>;
   confirmMealOption: (payload: {
     name: string;
     calories: number;
@@ -132,6 +144,33 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const deleteWorkout = useCallback(
+    async (workout: WorkoutSession) => {
+      const res = await api.deleteWorkout(workout.id);
+      setWorkouts(res.workouts);
+      showToast(`Deleted workout "${res.removed.title}"`, false);
+    },
+    [showToast]
+  );
+
+  const updateWorkout = useCallback(
+    async (
+      workoutId: string,
+      payload: {
+        title?: string;
+        exercises?: ExerciseEntry[];
+        location?: string;
+        duration_min?: number;
+        notes?: string;
+      }
+    ) => {
+      const res = await api.updateWorkout(workoutId, payload);
+      setWorkouts(res.workouts);
+      showToast(`Updated "${res.workout.title}"`, false);
+    },
+    [showToast]
+  );
+
   const confirmMealOption = useCallback(
     async (payload: {
       name: string;
@@ -205,6 +244,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         applyLedgerUpdate,
         logStaple,
         deleteStaple,
+        deleteWorkout,
+        updateWorkout,
         confirmMealOption,
         undoLastMeal,
         deleteMeal,

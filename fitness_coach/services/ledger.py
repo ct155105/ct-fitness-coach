@@ -508,6 +508,51 @@ class LedgerService:
     def list_workouts(self, limit: int = 20) -> list[WorkoutSession]:
         return self.store.list_recent_workouts(limit=limit)
 
+    def delete_workout(self, workout_id: str) -> WorkoutSession | None:
+        existing = self.store.get_workout(workout_id)
+        if existing is None:
+            return None
+        self.store.delete_workout(workout_id)
+        return existing
+
+    def update_workout(
+        self,
+        workout_id: str,
+        title: str | None = None,
+        exercises: list[dict] | None = None,
+        location: str | None = None,
+        duration_min: int | None = None,
+        calories_burned: float | None = None,
+        notes: str | None = None,
+    ) -> WorkoutSession | None:
+        existing = self.store.get_workout(workout_id)
+        if existing is None:
+            return None
+        updates: dict = {}
+        if title is not None:
+            updates["title"] = title
+        if location is not None:
+            updates["location"] = location
+        if duration_min is not None:
+            updates["duration_min"] = duration_min
+        if calories_burned is not None:
+            updates["calories_burned"] = calories_burned
+        if notes is not None:
+            updates["notes"] = notes
+        if exercises is not None:
+            updates["exercises"] = [
+                ExerciseEntry(
+                    name=ex["name"],
+                    sets=[SetEntry(**s) for s in ex["sets"]],
+                    notes=ex.get("notes"),
+                )
+                for ex in exercises
+            ]
+        updated = WorkoutSession.model_validate(
+            existing.model_copy(update=updates).model_dump()
+        )
+        return self.store.save_workout(updated)
+
     def edit_last_workout(
         self,
         title: str | None = None,

@@ -63,6 +63,7 @@ def test_mcp_streamable_http_tools_list_and_call() -> None:
             "undo_last_entry",
             "log_weight",
             "log_workout",
+            "delete_workout",
             "get_today_summary",
             "list_staples",
             "save_staple",

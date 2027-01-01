@@ -558,6 +558,20 @@ class FitnessToolHandlers:
             "removed": removed.model_dump(),
         }
 
+    def delete_workout(self, workout_id: str) -> dict[str, Any]:
+        """Permanently deletes a logged workout session by its workout_id."""
+        try:
+            removed = self.ledger.delete_workout(workout_id)
+        except Exception as exc:
+            return {"status": "error", "message": f"Failed to delete workout: {exc}"}
+        if removed is None:
+            return {"status": "error", "message": f"Workout '{workout_id}' not found."}
+        return {
+            "status": "success",
+            "message": f"Deleted workout '{removed.title}' ({removed.date}).",
+            "removed": removed.model_dump(),
+        }
+
     def as_adk_tools(self) -> list[Callable[..., dict[str, Any]]]:
         """Returns bound tool functions for direct in-process ADK testing."""
         return [
@@ -568,6 +582,7 @@ class FitnessToolHandlers:
             self.undo_last_entry,
             self.log_weight,
             self.log_workout,
+            self.delete_workout,
             self.get_today_summary,
             self.list_staples,
             self.save_staple,
@@ -712,5 +727,10 @@ def create_mcp_server(handlers: FitnessToolHandlers | None = None) -> MCPServer:
     def delete_staple(staple_id: str) -> dict[str, Any]:
         """Permanently delete a saved staple from Firestore staples by its staple_id."""
         return h.delete_staple(staple_id=staple_id)
+
+    @mcp.tool()
+    def delete_workout(workout_id: str) -> dict[str, Any]:
+        """Permanently delete a logged workout session by its workout_id."""
+        return h.delete_workout(workout_id=workout_id)
 
     return mcp

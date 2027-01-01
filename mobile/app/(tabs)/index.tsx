@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 
 import { useLedger } from '@/src/context/LedgerContext';
 import { useAppTheme } from '@/src/theme';
-import type { MealComponent, StapleItem } from '@/src/types';
+import type { MealComponent, StapleItem, WorkoutSession } from '@/src/types';
 
 export default function TodayScreen() {
   const theme = useAppTheme();
@@ -30,6 +30,7 @@ export default function TodayScreen() {
     refresh,
     logStaple,
     deleteStaple,
+    deleteWorkout,
     undoLastMeal,
     deleteMeal,
     logWeight,
@@ -50,6 +51,21 @@ export default function TodayScreen() {
     const comps = staple.components || [];
     setCustomQtys(comps.map((c) => c.quantity));
     setCustomizingStaple(staple);
+  };
+
+  const confirmDeleteWorkout = (w: WorkoutSession) => {
+    Alert.alert(
+      'Delete Workout',
+      `Remove "${w.title}" (${w.date})?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => void deleteWorkout(w),
+        },
+      ]
+    );
   };
 
   const confirmDeleteStaple = (staple: StapleItem) => {
@@ -563,12 +579,25 @@ export default function TodayScreen() {
                         ]}
                       >
                         <View style={styles.rowBetween}>
-                          <Text style={[styles.mealName, { color: theme.text }]}>
-                            {w.title}
-                          </Text>
-                          <Text style={[styles.mutedText, { color: theme.blue }]}>
-                            {w.location}
-                          </Text>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.mealName, { color: theme.text }]}>
+                              {w.title}
+                            </Text>
+                            <Text style={[styles.mutedText, { color: theme.blue }]}>
+                              {w.location}
+                            </Text>
+                          </View>
+                          <Pressable
+                            onPress={() => confirmDeleteWorkout(w)}
+                            style={[
+                              styles.deleteBtn,
+                              { backgroundColor: theme.surfaceAlt },
+                            ]}
+                          >
+                            <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '700' }}>
+                              ✕
+                            </Text>
+                          </Pressable>
                         </View>
                         {w.exercises.map((ex, idx) => (
                           <Text

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -13,6 +13,7 @@ import {
 import { api } from '@/src/api';
 import { useLedger } from '@/src/context/LedgerContext';
 import { useAppTheme } from '@/src/theme';
+import type { WorkoutSession } from '@/src/types';
 
 interface DraftSet {
   reps: string;
@@ -27,23 +28,16 @@ interface DraftExercise {
 
 export default function WorkoutsScreen() {
   const theme = useAppTheme();
-  const { workouts, loading, refresh } = useLedger();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const { workouts, loading, refresh, deleteWorkout, updateWorkout } = useLedger();
 
-  const [title, setTitle] = useState('Upper Body Push');
+  const [editingWorkoutId, setEditingWorkoutId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
   const [newExerciseName, setNewExerciseName] = useState('');
   const [saving, setSaving] = useState(false);
   const [restSeconds, setRestSeconds] = useState(90);
   const [timerRunning, setTimerRunning] = useState(false);
-  const [exercises, setExercises] = useState<DraftExercise[]>([
-    {
-      name: 'Incline Dumbbell Press',
-      sets: [
-        { reps: '10', weight_lb: '65', done: false },
-        { reps: '10', weight_lb: '70', done: false },
-        { reps: '8', weight_lb: '70', done: false },
-      ],
-    },
-  ]);
+  const [exercises, setExercises] = useState<DraftExercise[]>([]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -133,6 +127,59 @@ export default function WorkoutsScreen() {
     setNewExerciseName('');
   };
 
+  const removeSet = (exIdx: number, setIdx: number) => {
+    setExercises((prev) =>
+      prev
+        .map((ex, i) =>
+          i !== exIdx
+            ? ex
+            : { ...ex, sets: ex.sets.filter((_, j) => j !== setIdx) }
+        )
+        .filter((ex) => ex.sets.length > 0)
+    );
+  };
+
+  const removeExercise = (exIdx: number) => {
+    setExercises((prev) => prev.filter((_, i) => i !== exIdx));
+  };
+
+  const resetBuilder = () => {
+    setEditingWorkoutId(null);
+    setTitle('');
+    setExercises([]);
+    setNewExerciseName('');
+  };
+
+  const loadWorkoutIntoBuilder = (w: WorkoutSession, mode: 'edit' | 'repeat') => {
+    setEditingWorkoutId(mode === 'edit' ? w.id : null);
+    setTitle(w.title);
+    setExercises(
+      w.exercises.map((ex) => ({
+        name: ex.name,
+        sets: ex.sets.map((s) => ({
+          reps: String(s.reps),
+          weight_lb: String(s.weight_lb),
+          done: mode === 'edit',
+        })),
+      }))
+    );
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+  };
+
+  const confirmDelete = (w: WorkoutSession) => {
+    Alert.alert('Delete Workout', `Remove "${w.title}" (${w.date})?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          if (editingWorkoutId === w.id) resetBuilder();
+          void deleteWorkout(w);
+        },
+      },
+    ]);
+  };
+
   const saveSession = async () => {
     setSaving(true);
     try {
@@ -149,17 +196,29 @@ export default function WorkoutsScreen() {
         .filter((ex) => ex.sets.length > 0);
 
       if (payload.length === 0) {
-        Alert.alert('Add at least one valid set before saving.');
+        Alert.alert('Add at least one exercise & set before saving.');
         return;
       }
 
-      await api.logWorkout({
-        title: title.trim() || 'Life Time Strength',
-        location: 'Life Time',
-        exercises: payload,
-      });
-      await refresh();
-      Alert.alert('Workout Saved', `Logged "${title}" to Firestore.`);
+      const finalTitle = title.trim() || 'Life Time Strength';
+      if (editingWorkoutId) {
+        await updateWorkout(editingWorkoutId, {
+          title: finalTitle,
+          location: 'Life Time',
+          exercises: payload,
+        });
+        resetBuilder();
+        Alert.alert('Workout Updated', `Updated "${finalTitle}".`);
+      } else {
+        await api.logWorkout({
+          title: finalTitle,
+          location: 'Life Time',
+          exercises: payload,
+        });
+        await refresh();
+        resetBuilder();
+        Alert.alert('Workout Saved', `Logged "${finalTitle}" to Firestore.`);
+      }
     } catch (err) {
       Alert.alert('Save failed', err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -169,13 +228,14 @@ export default function WorkoutsScreen() {
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={[styles.root, { backgroundColor: theme.bg }]}
       contentContainerStyle={styles.scroll}
       refreshControl={
         <RefreshControl refreshing={loading} onRefresh={() => void refresh()} />
       }
     >
-      {/* Logged Workouts (Top of Screen so Voice/Chat & Manual Logs are Immediately Visible) */}
+      {/* Logged Workouts (Compact Set × Rep × Weight View + Edit / Repeat / Delete) */}
       {workouts.length > 0 && (
         <View style={styles.section}>
           <View style={styles.rowBetween}>
@@ -186,21 +246,36 @@ export default function WorkoutsScreen() {
               Pull down to refresh
             </Text>
           </View>
-          {workouts.slice(0, 5).map((w) => (
+          {workouts.slice(0, 10).map((w) => (
             <View
               key={w.id}
               style={[
                 styles.card,
-                { backgroundColor: theme.surface, borderColor: theme.border, gap: 6 },
+                {
+                  backgroundColor: theme.surface,
+                  borderColor:
+                    editingWorkoutId === w.id ? theme.blue : theme.border,
+                  gap: 6,
+                },
               ]}
             >
               <View style={styles.rowBetween}>
-                <Text style={[styles.exName, { color: theme.text }]}>
-                  {w.title}
-                </Text>
-                <Text style={[styles.mutedText, { color: theme.blue }]}>
-                  {w.date} · {w.location}
-                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.exName, { color: theme.text }]}>
+                    {w.title}
+                  </Text>
+                  <Text style={[styles.mutedText, { color: theme.blue }]}>
+                    {w.date} · {w.location}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => confirmDelete(w)}
+                  style={[styles.smallIconBtn, { backgroundColor: theme.surfaceAlt }]}
+                >
+                  <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '700' }}>
+                    ✕
+                  </Text>
+                </Pressable>
               </View>
               {w.exercises.map((ex, idx) => (
                 <Text
@@ -216,6 +291,24 @@ export default function WorkoutsScreen() {
                   Note: {w.notes}
                 </Text>
               )}
+              <View style={[styles.rowGap, { marginTop: 4 }]}>
+                <Pressable
+                  onPress={() => loadWorkoutIntoBuilder(w, 'edit')}
+                  style={[styles.chipBtn, { backgroundColor: theme.surfaceAlt }]}
+                >
+                  <Text style={{ color: theme.text, fontSize: 12, fontWeight: '600' }}>
+                    Edit
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => loadWorkoutIntoBuilder(w, 'repeat')}
+                  style={[styles.chipBtn, { backgroundColor: theme.surfaceAlt }]}
+                >
+                  <Text style={{ color: theme.blue, fontSize: 12, fontWeight: '600' }}>
+                    ↻ Repeat
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ))}
         </View>
@@ -223,13 +316,24 @@ export default function WorkoutsScreen() {
 
       {/* Header + Session Title */}
       <View style={styles.section}>
-        <Text style={[styles.mutedText, { color: theme.muted }]}>
-          New Life Time Session · Structured Logger
-        </Text>
+        <View style={styles.rowBetween}>
+          <Text style={[styles.mutedText, { color: theme.muted }]}>
+            {editingWorkoutId
+              ? 'Editing Logged Session'
+              : 'New Life Time Session · Structured Logger'}
+          </Text>
+          {editingWorkoutId && (
+            <Pressable onPress={resetBuilder}>
+              <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '700' }}>
+                Cancel Edit
+              </Text>
+            </Pressable>
+          )}
+        </View>
         <TextInput
           value={title}
           onChangeText={setTitle}
-          placeholder="Workout title"
+          placeholder="Workout title (e.g. Arms or Upper Body Push)"
           placeholderTextColor={theme.muted}
           style={[
             styles.titleInput,
@@ -290,7 +394,12 @@ export default function WorkoutsScreen() {
             { backgroundColor: theme.surface, borderColor: theme.border },
           ]}
         >
-          <Text style={[styles.exName, { color: theme.text }]}>{ex.name}</Text>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.exName, { color: theme.text }]}>{ex.name}</Text>
+            <Pressable onPress={() => removeExercise(ei)}>
+              <Text style={{ color: theme.muted, fontSize: 12 }}>Remove</Text>
+            </Pressable>
+          </View>
 
           {ex.sets.map((s, si) => (
             <View
@@ -352,6 +461,12 @@ export default function WorkoutsScreen() {
                   {s.done ? '✓' : 'Log'}
                 </Text>
               </Pressable>
+              <Pressable
+                onPress={() => removeSet(ei, si)}
+                style={{ paddingHorizontal: 4 }}
+              >
+                <Text style={{ color: theme.muted, fontSize: 12 }}>✕</Text>
+              </Pressable>
             </View>
           ))}
 
@@ -389,14 +504,24 @@ export default function WorkoutsScreen() {
         </Pressable>
       </View>
 
-      {/* Save Session */}
+      {/* Save / Update Session */}
       <Pressable
-        disabled={saving}
+        disabled={saving || exercises.length === 0}
         onPress={() => void saveSession()}
-        style={[styles.saveBtn, { backgroundColor: theme.accent }]}
+        style={[
+          styles.saveBtn,
+          {
+            backgroundColor: theme.accent,
+            opacity: saving || exercises.length === 0 ? 0.5 : 1,
+          },
+        ]}
       >
         <Text style={{ color: '#052e16', fontSize: 15, fontWeight: '800' }}>
-          {saving ? 'Saving...' : 'Save Life Time Session'}
+          {saving
+            ? 'Saving...'
+            : editingWorkoutId
+              ? 'Update Workout Session'
+              : 'Save Life Time Session'}
         </Text>
       </Pressable>
     </ScrollView>
@@ -426,6 +551,13 @@ const styles = StyleSheet.create({
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   timerText: { fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
   chipBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
+  smallIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   exName: { fontSize: 15, fontWeight: '700' },
   setRow: {
     flexDirection: 'row',

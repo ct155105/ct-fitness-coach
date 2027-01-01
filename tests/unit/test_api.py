@@ -258,3 +258,50 @@ def test_delete_staple_and_log_customized_composite_staple() -> None:
     assert logged.status_code == 200
     assert logged.json()["meal"]["calories"] == 172.5
     assert len(logged.json()["meal"]["components"]) == 2
+
+
+def test_workout_update_and_delete_endpoints() -> None:
+    client = _make_client("tok")
+    headers = {"Authorization": "Bearer tok"}
+
+    created = client.post(
+        "/api/workouts",
+        json={
+            "title": "Arms",
+            "log_date": "2027-01-01",
+            "exercises": [
+                {
+                    "name": "Arm Curls",
+                    "sets": [{"reps": 8, "weight_lb": 35.0}],
+                }
+            ],
+        },
+        headers=headers,
+    )
+    assert created.status_code == 200
+    wid = created.json()["workout"]["id"]
+
+    updated = client.patch(
+        f"/api/workouts/{wid}",
+        json={
+            "title": "Arms (Updated)",
+            "exercises": [
+                {
+                    "name": "Arm Curls",
+                    "sets": [
+                        {"reps": 8, "weight_lb": 35.0},
+                        {"reps": 6, "weight_lb": 40.0},
+                    ],
+                }
+            ],
+        },
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["workout"]["title"] == "Arms (Updated)"
+    assert len(updated.json()["workout"]["exercises"][0]["sets"]) == 2
+
+    deleted = client.delete(f"/api/workouts/{wid}", headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json()["removed"]["id"] == wid
+    assert deleted.json()["workouts"] == []

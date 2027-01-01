@@ -95,6 +95,15 @@ class LogWorkoutRequest(BaseModel):
     log_date: str | None = None
 
 
+class UpdateWorkoutRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1)
+    exercises: list[dict[str, Any]] | None = None
+    location: str | None = None
+    duration_min: int | None = Field(default=None, ge=0)
+    calories_burned: float | None = Field(default=None, ge=0.0)
+    notes: str | None = None
+
+
 class ChatImageInput(BaseModel):
     base64: str = Field(..., min_length=1)
     mime_type: str = "image/jpeg"
@@ -292,7 +301,19 @@ def create_api_app(
                 reply_chunks.extend(texts)
                 cards.extend(ev_cards)
 
-            reply_text = "\n".join(reply_chunks).strip() or "Done."
+            reply_text = "\n".join(reply_chunks).strip()
+            if not reply_text:
+                if cards:
+                    reply_text = "Updated — see card below."
+                else:
+                    logging.getLogger(__name__).warning(
+                        "Agent Runtime returned empty reply and zero cards for session %s",
+                        session_id,
+                    )
+                    reply_text = (
+                        "Coach didn't return a response (possible runtime or MCP tool connection issue). "
+                        "Nothing was logged — please try again."
+                    )
             return session_id, reply_text, cards
 
         # Local single-process dev mode: run ADK Agent in-process with direct handlers
@@ -544,6 +565,42 @@ def create_api_app(
         if removed is None:
             raise HTTPException(status_code=404, detail="No workouts logged to undo.")
         return {"removed": removed.model_dump()}
+
+    @app.patch("/api/workouts/{workout_id}")
+    def update_workout_endpoint(
+        workout_id: str, body: UpdateWorkoutRequest
+    ) -> dict[str, Any]:
+        updated = svc.update_workout(
+            workout_id=workout_id,
+            title=body.title,
+            exercises=body.exercises,
+            location=body.location,
+            duration_min=body.duration_min,
+            calories_burned=body.calories_burned,
+            notes=body.notes,
+        )
+        if updated is None:
+            raise HTTPException(
+                status_code=404, detail=f"Workout '{workout_id}' not found."
+            )
+        workouts = svc.list_workouts(limit=20)
+        return {
+            "workout": updated.model_dump(),
+            "workouts": [w.model_dump() for w in workouts],
+        }
+
+    @app.delete("/api/workouts/{workout_id}")
+    def delete_workout_endpoint(workout_id: str) -> dict[str, Any]:
+        removed = svc.delete_workout(workout_id)
+        if removed is None:
+            raise HTTPException(
+                status_code=404, detail=f"Workout '{workout_id}' not found."
+            )
+        workouts = svc.list_workouts(limit=20)
+        return {
+            "removed": removed.model_dump(),
+            "workouts": [w.model_dump() for w in workouts],
+        }
 
     @app.post("/api/transcribe")
     async def transcribe_endpoint(body: TranscribeRequest) -> dict[str, Any]:

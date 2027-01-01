@@ -7,7 +7,7 @@
 | Epic | Status | Notes |
 |---|---|---|
 | **Epic 1: Foundation, Domain Rules & Data Model** | **Done** (Owner Signed Off) | `coach_guide.md`, Pydantic models, dedicated GCP project & Firestore `(default)`. |
-| **Epic 2: Frictionless Logging, MCP + Agent Runtime & Mobile v0.1** | **Built & Deployed — Awaiting Owner QC** | All Agent QC gates green (28 unit tests, 4 live integration tests, 0 mobile TS errors, live Cloud Run + Agent Runtime + 11 MCP tools + composite meals/staples + Manage Staples UI verified). |
+| **Epic 2: Frictionless Logging, MCP + Agent Runtime & Mobile v0.1** | **Built & Deployed — Awaiting Owner QC** | All Agent QC gates green (30 unit tests, 4 live integration tests, 0 mobile TS errors, live Cloud Run + Agent Runtime + 12 MCP tools + composite meals/staples + workout Delete/Edit/Repeat verified). |
 | **Epic 3: Daily Coaching & Weekly Pattern Synthesis** | **Not Started** | Midday course-correction, Life Time lift progression prefill, 7-day synthesis & `Trends` charts. |
 | **Epic 4: Lightweight Software Factory** | **Not Started** | Plain-English PRD → PR evolution loop, `<10s` regression safety net, Day-30 evolution test. |
 | **Epic 5: Observability & Runtime Evals** | **Not Started** | Full Cloud Trace / Agent Platform observability + automated runtime trajectory evals (`adk eval` / Gen AI Evaluation Service) gating Software Factory PRs. |
@@ -35,3 +35,4 @@
 4. **Agent Runtime Packaging:** `adk deploy agent_engine` reads `fitness_coach/requirements.txt` (not `pyproject.toml`), respects `fitness_coach/.ae_ignore`, and only copies `fitness_coach/`—copy `coach_guide.md` → `fitness_coach/_coach_guide_bundle.md` right before deploying and delete it afterward so `coach_guide.md` remains the sole committed copy.
 5. **Expo SDK 58 + React 19 `Themed.tsx`:** Use `ComponentProps<typeof DefaultText>` (not `DefaultText['props']`) to satisfy TypeScript 6 strict mode.
 6. **Agent Runtime Observability IAM:** Even with `google-adk[otel-gcp]` and `--otel_to_cloud`, the default Agent Runtime service account (`service-<PROJECT_NUMBER>@gcp-sa-aiplatform-re.iam.gserviceaccount.com`) needs `roles/cloudtrace.agent`, `roles/logging.logWriter`, and `roles/monitoring.metricWriter` granted on the project for spans and logs to populate Cloud Console's Agent Platform Traces view.
+7. **NEVER copy localhost `MCP_SERVER_URL` into Agent Runtime deploys:** Local `fitness_coach/.env` uses `MCP_SERVER_URL=http://127.0.0.1:8000/mcp` for local dev. Always pass the live Cloud Run `https://<SERVICE_URL>/mcp/` URL (stored as `CLOUD_MCP_SERVER_URL` in local `.env` / `docs/LOCAL_ENV.md`) when building `--env_file` for `adk deploy agent_engine`—otherwise Agent Runtime hits `httpx2.ConnectError` trying to call localhost!

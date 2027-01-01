@@ -155,6 +155,30 @@ export const api = {
     return request('/api/workouts/undo-last', { method: 'POST' });
   },
 
+  updateWorkout(
+    workoutId: string,
+    payload: {
+      title?: string;
+      exercises?: ExerciseEntry[];
+      location?: string;
+      duration_min?: number;
+      notes?: string;
+    }
+  ): Promise<{ workout: WorkoutSession; workouts: WorkoutSession[] }> {
+    return request(`/api/workouts/${encodeURIComponent(workoutId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteWorkout(
+    workoutId: string
+  ): Promise<{ removed: WorkoutSession; workouts: WorkoutSession[] }> {
+    return request(`/api/workouts/${encodeURIComponent(workoutId)}`, {
+      method: 'DELETE',
+    });
+  },
+
   sendChat(payload: {
     message: string;
     image_base64?: string;

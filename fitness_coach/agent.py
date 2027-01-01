@@ -53,7 +53,7 @@ def build_agent_instruction(coach_guide: str) -> str:
         "   - If Chris provides exact label macros (or a nutrition-label photo) for a recurring brand/recipe and asks to save it, call `save_staple` so future logs hit verified staples instantly.\n"
         "4. FAST CORRECTIONS: If Chris says 'undo', 'fix that', or corrects a portion, immediately call "
         "`undo_last_entry` or `edit_last_entry`.\n"
-        "5. BIOMETRICS & WORKOUTS: Use `log_weight` for weigh-ins, `log_workout` for Life Time lifting "
+        "5. BIOMETRICS & WORKOUTS: Use `log_weight` for weigh-ins, `log_workout` / `delete_workout` for Life Time lifting "
         "sessions, and `get_today_summary` before answering any remaining-budget question.\n"
         "6. DIETARY GUARDRAIL: NEVER recommend beef or pork.\n\n"
         "=== COACH GUIDE (HUMAN-OWNED) ===\n"

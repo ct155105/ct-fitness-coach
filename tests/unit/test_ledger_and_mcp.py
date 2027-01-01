@@ -273,3 +273,19 @@ def test_list_and_delete_staple_prevent_dummy_resurrection() -> None:
     handlers.delete_staple("boiled_eggs_2")
     assert handlers.ledger.list_staples(seed_if_empty=True) == []
     assert handlers.list_staples()["count"] == 0
+
+
+def test_delete_workout_by_id_via_mcp_handler() -> None:
+    handlers = _make_handlers()
+    logged = handlers.log_workout(
+        title="Arms",
+        log_date="2027-01-01",
+        exercises=[
+            {"name": "Arm Curls", "sets": [{"reps": 8, "weight_lb": 35.0}]}
+        ],
+    )
+    wid = logged["workout"]["id"]
+    deleted = handlers.delete_workout(wid)
+    assert deleted["status"] == "success"
+    assert deleted["removed"]["id"] == wid
+    assert handlers.ledger.list_workouts() == []
