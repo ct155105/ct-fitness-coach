@@ -10,6 +10,7 @@
 | **Epic 2: Frictionless Logging, MCP + Agent Runtime & Mobile v0.1** | **Built & Deployed — Awaiting Owner QC** | All Agent QC gates green (22 unit tests, 3 live integration tests, 0 mobile TS errors, live Cloud Run + Agent Runtime + MCP verified). |
 | **Epic 3: Daily Coaching & Weekly Pattern Synthesis** | **Not Started** | Midday course-correction, Life Time lift progression prefill, 7-day synthesis & `Trends` charts. |
 | **Epic 4: Lightweight Software Factory** | **Not Started** | Plain-English PRD → PR evolution loop, `<10s` regression safety net, Day-30 evolution test. |
+| **Epic 5: Observability & Runtime Evals** | **Not Started** | Full Cloud Trace / Agent Platform observability + automated runtime trajectory evals (`adk eval` / Gen AI Evaluation Service) gating Software Factory PRs. |
 
 ## Open Owner QC Checklist (Epic 2)
 
@@ -33,3 +34,4 @@
 3. **MCP 2.x Dual Payload Deduplication:** MCP tool responses include both `content` (JSON text) and `structuredContent` (dict); `api.py` deduplicates extracted `ui_card` dicts by canonical JSON fingerprint so mobile never renders duplicate cards.
 4. **Agent Runtime Packaging:** `adk deploy agent_engine` reads `fitness_coach/requirements.txt` (not `pyproject.toml`), respects `fitness_coach/.ae_ignore`, and only copies `fitness_coach/`—copy `coach_guide.md` → `fitness_coach/_coach_guide_bundle.md` right before deploying and delete it afterward so `coach_guide.md` remains the sole committed copy.
 5. **Expo SDK 58 + React 19 `Themed.tsx`:** Use `ComponentProps<typeof DefaultText>` (not `DefaultText['props']`) to satisfy TypeScript 6 strict mode.
+6. **Agent Runtime Observability IAM:** Even with `google-adk[otel-gcp]` and `--otel_to_cloud`, the default Agent Runtime service account (`service-<PROJECT_NUMBER>@gcp-sa-aiplatform-re.iam.gserviceaccount.com`) needs `roles/cloudtrace.agent`, `roles/logging.logWriter`, and `roles/monitoring.metricWriter` granted on the project for spans and logs to populate Cloud Console's Agent Platform Traces view.

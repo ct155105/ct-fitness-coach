@@ -24,12 +24,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.Authorization = `Bearer ${AUTH_TOKEN}`;
   }
 
-  const res = await fetch(`${BASE_URL}${path}`, { ...init, headers });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`API ${res.status}: ${text || res.statusText}`);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(`${BASE_URL}${path}`, { ...init, headers });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`API ${res.status}: ${text || res.statusText}`);
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      lastError = err;
+      const isHttpError = err instanceof Error && err.message.startsWith('API ');
+      if (isHttpError || attempt === 1) {
+        throw err;
+      }
+      // Retry once after brief cellular DNS / connection hiccup
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
   }
-  return (await res.json()) as T;
+  throw lastError;
 }
 
 export const api = {
@@ -135,6 +149,19 @@ export const api = {
     return request('/api/chat', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+
+  transcribeAudio(
+    audioBase64: string,
+    mimeType = 'audio/m4a'
+  ): Promise<{ text: string; model: string }> {
+    return request('/api/transcribe', {
+      method: 'POST',
+      body: JSON.stringify({
+        audio_base64: audioBase64,
+        mime_type: mimeType,
+      }),
     });
   },
 };

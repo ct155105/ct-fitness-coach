@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,6 +12,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from 'expo-audio';
+import { File } from 'expo-file-system';
+import { SaveFormat, manipulateAsync } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
 import { api } from '@/src/api';
@@ -22,29 +33,41 @@ interface ChatMessage {
   id: string;
   role: 'user' | 'coach';
   text: string;
+  imageUri?: string;
   cards?: UICard[];
 }
 
 export default function CoachScreen() {
   const theme = useAppTheme();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const { summary, applyLedgerUpdate, confirmMealOption, undoLastMeal } =
     useLedger();
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       role: 'coach',
-      text: 'Ready when you are. Tell me what you ate, snap a meal photo to strategize or log, or say "undo" to fix the last entry.',
+      text: 'Ready when you are. Dictate with the mic, snap a meal photo to strategize or log, or say "undo" to fix the last entry.',
     },
   ]);
+
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(audioRecorder);
+  const isRecording = recorderState.isRecording;
+
+  const scrollToBottom = () => {
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+  };
 
   const sendMessage = async (
     text: string,
     imageBase64?: string,
-    imageMimeType?: string
+    imageMimeType?: string,
+    imageUri?: string
   ) => {
     const trimmed = text.trim();
     if (!trimmed && !imageBase64) return;
@@ -52,13 +75,13 @@ export default function CoachScreen() {
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
-      text: imageBase64
-        ? trimmed || '📷 Sent a meal photo'
-        : trimmed,
+      text: trimmed || (imageBase64 ? 'Estimate this meal photo' : ''),
+      imageUri,
     };
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setSending(true);
+    scrollToBottom();
 
     try {
       const res = await api.sendChat({
@@ -78,6 +101,7 @@ export default function CoachScreen() {
           cards: res.cards,
         },
       ]);
+      scrollToBottom();
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -87,23 +111,131 @@ export default function CoachScreen() {
           text: `Couldn't reach coach: ${err instanceof Error ? err.message : 'Unknown error'}`,
         },
       ]);
+      scrollToBottom();
     } finally {
       setSending(false);
     }
   };
 
-  const pickMealPhoto = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      base64: true,
-      quality: 0.6,
-    });
-    const asset = !result.canceled ? result.assets[0] : undefined;
-    if (asset?.base64) {
+  const processAndSendPhoto = async (uri: string) => {
+    try {
+      // Downscale high-res phone photos to max 1024px JPEG (~120KB) for fast cellular upload
+      const resized = await manipulateAsync(
+        uri,
+        [{ resize: { width: 1024 } }],
+        { compress: 0.72, format: SaveFormat.JPEG, base64: true }
+      );
+      if (!resized.base64) {
+        Alert.alert('Photo Error', 'Could not read image data. Please try another photo.');
+        return;
+      }
       await sendMessage(
         input || 'Estimate this meal photo so I can confirm or strategize.',
-        asset.base64,
-        asset.mimeType || 'image/jpeg'
+        resized.base64,
+        'image/jpeg',
+        resized.uri
+      );
+    } catch (err) {
+      Alert.alert(
+        'Photo Upload Error',
+        err instanceof Error ? err.message : 'Could not process the selected photo.'
+      );
+    }
+  };
+
+  const launchLibrary = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+      });
+      const asset = !result.canceled ? result.assets[0] : undefined;
+      if (asset?.uri) {
+        await processAndSendPhoto(asset.uri);
+      }
+    } catch (err) {
+      Alert.alert(
+        'Gallery Error',
+        err instanceof Error ? err.message : 'Could not open photo library.'
+      );
+    }
+  };
+
+  const launchCamera = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Camera Permission', 'Allow camera access to snap meal photos.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+      });
+      const asset = !result.canceled ? result.assets[0] : undefined;
+      if (asset?.uri) {
+        await processAndSendPhoto(asset.uri);
+      }
+    } catch (err) {
+      Alert.alert(
+        'Camera Error',
+        err instanceof Error ? err.message : 'Could not open camera.'
+      );
+    }
+  };
+
+  const openPhotoPicker = () => {
+    Alert.alert('Meal Photo', 'Choose how to add a meal photo:', [
+      { text: 'Take Photo', onPress: () => void launchCamera() },
+      { text: 'Choose from Library', onPress: () => void launchLibrary() },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const toggleVoiceRecording = async () => {
+    if (transcribing) return;
+
+    if (isRecording) {
+      try {
+        await audioRecorder.stop();
+        const uri = audioRecorder.uri;
+        if (!uri) {
+          Alert.alert('Voice Error', 'No recording file was captured.');
+          return;
+        }
+        setTranscribing(true);
+        const audioBase64 = await new File(uri).base64();
+        const { text } = await api.transcribeAudio(audioBase64, 'audio/m4a');
+        if (text) {
+          setInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+        }
+      } catch (err) {
+        Alert.alert(
+          'Transcription Error',
+          err instanceof Error ? err.message : 'Could not transcribe voice note.'
+        );
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Microphone Permission', 'Allow microphone access for voice dictation.');
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+    } catch (err) {
+      Alert.alert(
+        'Microphone Error',
+        err instanceof Error ? err.message : 'Could not start recording.'
       );
     }
   };
@@ -131,8 +263,8 @@ export default function CoachScreen() {
         </View>
       )}
 
-      {/* Messages + Inline Native Generative UI Cards */}
-      <ScrollView contentContainerStyle={styles.thread}>
+      {/* Messages + Inline Photos + Native Generative UI Cards */}
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.thread}>
         {messages.map((msg) => (
           <View
             key={msg.id}
@@ -153,15 +285,24 @@ export default function CoachScreen() {
                     },
               ]}
             >
-              <Text
-                style={{
-                  color: msg.role === 'user' ? '#ffffff' : theme.text,
-                  fontSize: 14,
-                  lineHeight: 20,
-                }}
-              >
-                {msg.text}
-              </Text>
+              {msg.imageUri && (
+                <Image
+                  source={{ uri: msg.imageUri }}
+                  style={styles.chatImage}
+                  resizeMode="cover"
+                />
+              )}
+              {!!msg.text && (
+                <Text
+                  style={{
+                    color: msg.role === 'user' ? '#ffffff' : theme.text,
+                    fontSize: 14,
+                    lineHeight: 20,
+                  }}
+                >
+                  {msg.text}
+                </Text>
+              )}
             </View>
 
             {msg.cards &&
@@ -187,6 +328,30 @@ export default function CoachScreen() {
         )}
       </ScrollView>
 
+      {/* Voice Status Banner */}
+      {(isRecording || transcribing) && (
+        <View
+          style={[
+            styles.voiceBanner,
+            {
+              backgroundColor: isRecording ? theme.danger : theme.surfaceAlt,
+            },
+          ]}
+        >
+          <Text
+            style={{
+              color: isRecording ? '#ffffff' : theme.text,
+              fontSize: 12,
+              fontWeight: '700',
+            }}
+          >
+            {isRecording
+              ? '🎙 Recording... tap ⏹ to drop transcript into input box'
+              : 'Transcribing voice note with Gemini Helium...'}
+          </Text>
+        </View>
+      )}
+
       {/* Composer */}
       <View
         style={[
@@ -195,16 +360,36 @@ export default function CoachScreen() {
         ]}
       >
         <Pressable
-          onPress={() => void pickMealPhoto()}
-          style={[styles.photoBtn, { backgroundColor: theme.surfaceAlt }]}
+          disabled={sending || isRecording}
+          onPress={openPhotoPicker}
+          style={[styles.iconBtn, { backgroundColor: theme.surfaceAlt }]}
         >
           <Text style={{ fontSize: 16 }}>📷</Text>
         </Pressable>
+
+        <Pressable
+          disabled={sending || transcribing}
+          onPress={() => void toggleVoiceRecording()}
+          style={[
+            styles.iconBtn,
+            {
+              backgroundColor: isRecording ? theme.danger : theme.surfaceAlt,
+            },
+          ]}
+        >
+          {transcribing ? (
+            <ActivityIndicator size="small" color={theme.accent} />
+          ) : (
+            <Text style={{ fontSize: 16 }}>{isRecording ? '⏹' : '🎙'}</Text>
+          )}
+        </Pressable>
+
         <TextInput
           value={input}
           onChangeText={setInput}
-          placeholder="Log a meal, weight, or ask Coach..."
+          placeholder="Log a meal, dictate, or ask Coach..."
           placeholderTextColor={theme.muted}
+          multiline
           style={[
             styles.input,
             {
@@ -212,13 +397,18 @@ export default function CoachScreen() {
               backgroundColor: theme.surfaceAlt,
             },
           ]}
-          onSubmitEditing={() => void sendMessage(input)}
-          returnKeyType="send"
         />
+
         <Pressable
-          disabled={sending}
+          disabled={sending || isRecording || !input.trim()}
           onPress={() => void sendMessage(input)}
-          style={[styles.sendBtn, { backgroundColor: theme.accent }]}
+          style={[
+            styles.sendBtn,
+            {
+              backgroundColor: theme.accent,
+              opacity: sending || isRecording || !input.trim() ? 0.5 : 1,
+            },
+          ]}
         >
           <Text style={{ color: '#052e16', fontWeight: '800', fontSize: 13 }}>
             Send
@@ -243,17 +433,27 @@ const styles = StyleSheet.create({
   msgBlock: { maxWidth: '90%' },
   alignEnd: { alignSelf: 'flex-end' },
   alignStart: { alignSelf: 'flex-start', width: '92%' },
-  bubble: { borderRadius: 16, paddingHorizontal: 13, paddingVertical: 10 },
+  bubble: { borderRadius: 16, paddingHorizontal: 13, paddingVertical: 10, gap: 8 },
+  chatImage: {
+    width: 220,
+    height: 165,
+    borderRadius: 12,
+  },
   cardWrap: { width: '100%' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 6 },
+  voiceBanner: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
   composer: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     gap: 8,
     padding: 10,
     borderTopWidth: 1,
   },
-  photoBtn: {
+  iconBtn: {
     width: 40,
     height: 40,
     borderRadius: 12,
@@ -266,6 +466,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
+    maxHeight: 110,
   },
   sendBtn: {
     paddingHorizontal: 14,

@@ -10,11 +10,16 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
+
+# Prevent httpx INFO logs from printing query-string API keys (e.g. USDA_API_KEY)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -96,6 +101,11 @@ class ChatRequest(BaseModel):
     log_date: str | None = None
 
 
+class TranscribeRequest(BaseModel):
+    audio_base64: str = Field(..., min_length=1)
+    mime_type: str = "audio/m4a"
+
+
 # --- UI Card Extraction Helpers ---
 
 
@@ -160,6 +170,7 @@ def create_api_app(
     handlers: FitnessToolHandlers | None = None,
     auth_token: str | None = None,
     chat_executor: Any | None = None,
+    transcribe_executor: Any | None = None,
 ) -> FastAPI:
     """Creates the unified FastAPI + Streamable HTTP MCP application."""
     svc = ledger or LedgerService()
@@ -478,6 +489,44 @@ def create_api_app(
         if removed is None:
             raise HTTPException(status_code=404, detail="No workouts logged to undo.")
         return {"removed": removed.model_dump()}
+
+    @app.post("/api/transcribe")
+    async def transcribe_endpoint(body: TranscribeRequest) -> dict[str, Any]:
+        """Transcribes short voice clips via Gemini Helium native audio understanding."""
+        try:
+            if transcribe_executor is not None:
+                text = await transcribe_executor(body)
+            else:
+                from google import genai
+                from google.genai import types
+
+                client = genai.Client(
+                    vertexai=True,
+                    project=config.GOOGLE_CLOUD_PROJECT,
+                    location=config.GOOGLE_CLOUD_LOCATION,
+                )
+                audio_bytes = base64.b64decode(body.audio_base64)
+                response = client.models.generate_content(
+                    model=config.FAST_AGENT_MODEL,
+                    contents=[
+                        types.Part.from_bytes(
+                            data=audio_bytes,
+                            mime_type=body.mime_type,
+                        ),
+                        (
+                            "Transcribe this short voice note accurately, preserving "
+                            "food names, portions, macros, and gym/lifting terminology "
+                            "(e.g. sets, reps, weights). Return ONLY the plain transcript "
+                            "text with no preamble, quotes, or commentary."
+                        ),
+                    ],
+                )
+                text = (response.text or "").strip()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=500, detail=f"Transcription failed: {exc}"
+            ) from exc
+        return {"text": text, "model": config.FAST_AGENT_MODEL}
 
     # --- Chat Proxy (Agent Runtime in Cloud / Local ADK Runner in Dev) ---
 

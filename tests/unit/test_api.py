@@ -29,7 +29,15 @@ def _make_client(token: str = "test-secret") -> TestClient:
             ],
         )
 
-    app = create_api_app(ledger=ledger, auth_token=token, chat_executor=fake_chat)
+    async def fake_transcribe(req):
+        return "Log two hard-boiled eggs and a homemade mocha latte"
+
+    app = create_api_app(
+        ledger=ledger,
+        auth_token=token,
+        chat_executor=fake_chat,
+        transcribe_executor=fake_transcribe,
+    )
     return TestClient(app)
 
 
@@ -137,3 +145,17 @@ def test_mcp_dual_content_and_structured_content_cards_are_deduped() -> None:
     }
     _, cards = _extract_event_reply_and_cards(mcp_event)
     assert cards == [card]
+
+
+def test_transcribe_endpoint_requires_auth_and_returns_text() -> None:
+    client = _make_client("tok")
+    unauth = client.post("/api/transcribe", json={"audio_base64": "YWJj"})
+    assert unauth.status_code == 401
+
+    resp = client.post(
+        "/api/transcribe",
+        json={"audio_base64": "YWJj", "mime_type": "audio/m4a"},
+        headers={"Authorization": "Bearer tok"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["text"] == "Log two hard-boiled eggs and a homemade mocha latte"

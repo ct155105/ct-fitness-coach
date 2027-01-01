@@ -53,7 +53,7 @@ flowchart TB
   - `services/` — **Layers 1 & 2 (zero ADK imports)**: `firestore_client.py`, `nutrition_math.py`, `ledger.py`, `usda_fdc.py`, `nutrition_lookup.py`.
   - `ui_cards.py` — Typed Pydantic v2 **Structured Generative UI** card union (`meal_logged`, `meal_options`, `photo_confirm`, `workout_logged`, `macro_snapshot`).
   - `mcp_server.py` — Stateless Streamable HTTP **MCP 2.x (`MCPServer`)** exposing 8 deterministic tools.
-  - `api.py` — Unified FastAPI app mounting `/mcp`, `/api/*`, and `/api/chat` (bearer-token protected; `/health` public).
+  - `api.py` — Unified FastAPI app mounting `/mcp`, `/api/*`, `/api/transcribe` (push-to-talk audio transcription via `gemini-helium`), and `/api/chat` (bearer-token protected; `/health` public).
   - `agent.py` — ADK `root_agent` on `gemini-4-neon`, wired to `/mcp/` via `McpToolset(StreamableHTTPConnectionParams(...))`.
   - `requirements.txt` & `.ae_ignore` — Packaging manifest for `adk deploy agent_engine`.
 - `mobile/` — Expo SDK 58 + TypeScript + Expo Router 4-tab React Native app (`app/(tabs)/`, `src/api.ts`, `src/context/LedgerContext.tsx`, `src/components/cards/GenUICardRenderer.tsx`).
