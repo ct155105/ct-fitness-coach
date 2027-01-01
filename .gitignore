@@ -26,6 +26,7 @@ mobile/.env.local
 client_secret*.json
 token.json
 blog/
+media/
 docs/LOCAL_ENV.md
 
 # OS / Editor
